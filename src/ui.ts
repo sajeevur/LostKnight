@@ -1,4 +1,4 @@
-export type Hint = 'move' | 'attack' | 'block' | 'powers' | 'lock' | 'shield' | 'ring' | 'curse' | 'boss'
+export type Hint = 'move' | 'attack' | 'block' | 'powers' | 'lock' | 'shield' | 'ring' | 'curse' | 'boss' | 'rewind' | 'mirrors' | 'cold' | 'gates'
 
 const HINTS: Record<Hint, [string, string]> = {
   move: ['Drag on the left to walk, further to run. Drag on the right to look around.', 'W A S D to walk, Shift to run, and the mouse to look around.'],
@@ -9,6 +9,10 @@ const HINTS: Record<Hint, [string, string]> = {
   shield: ['That shield turns light blows. Break it with a heavy attack, or strike from behind.', 'That shield turns light blows. Break it with a heavy attack (R), or strike from behind.'],
   ring: ['Roll through the burning ring as it reaches you.', 'Roll through the burning ring with Space as it reaches you.'],
   curse: ['He has slowed you. Use either time power to break free.', 'He has slowed you. Press Q or E to break free.'],
+  rewind: ['The spiral takes you back a few seconds, with the health you had then.', 'Z takes you back a few seconds, with the health you had then.'],
+  mirrors: ['Follow the beam. Turn each mirror until it faces the next one.', 'Follow the beam. Press F to turn each mirror until it faces the next one.'],
+  cold: ['The cold drains you. Stand near a fire to warm up.', 'The cold drains you. Stand near a fire to warm up.'],
+  gates: ['The barriers blink too fast to cross. Slow or freeze time, then run.', 'The barriers blink too fast to cross. Slow time with Q or freeze it with E, then run.'],
   boss: ['When the ground burns red, move. A shield will not stop that blow.', 'When the ground burns red, move. A shield will not stop that blow.'],
 }
 
@@ -21,8 +25,9 @@ const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 export class Hud {
   private hintTimer = 0
   private barkTimer = 0
+  private cardTimer = 0
   private meters = ['#vitals .health', '#vitals .stamina', '#vitals .time'].map((q) => $(q))
-  private powers = [$('[data-act=slow]'), $('[data-act=freeze]')]
+  private powers = [$('[data-act=slow]'), $('[data-act=freeze]'), $('[data-act=rewind]')]
   private abort: (() => void) | null = null
   private wasPrompt: string | null = null
 
@@ -47,30 +52,53 @@ export class Hud {
     c.querySelector('h2')!.textContent = name
     c.querySelector('p')!.textContent = when
     c.classList.add('on')
-    setTimeout(() => c.classList.remove('on'), 2600)
+    clearTimeout(this.cardTimer)
+    this.cardTimer = window.setTimeout(() => c.classList.remove('on'), 3000)
   }
 
   toast(name: string, when: string): void {
     this.card(name, when)
   }
 
-  vitals(hp: number, stamina: number, energy: number, powers: boolean, slow: number, freeze: number): void {
-    ;[hp, stamina, energy].forEach((v, i) => {
-      ;(this.meters[i].firstElementChild as HTMLElement).style.transform = `scaleX(${Math.max(0, v / 100)})`
-      this.meters[i].setAttribute('aria-valuenow', String(Math.round(v)))
+  vitals(levels: number[], sizes: number[], powers: boolean, rewinds: boolean, short: boolean[], live: boolean[]): void {
+    levels.forEach((v, i) => {
+      ;(this.meters[i].firstElementChild as HTMLElement).style.transform = `scaleX(${Math.max(0, v)})`
+      this.meters[i].setAttribute('aria-valuenow', String(Math.round(v * 100)))
+      if (sizes[i]) this.meters[i].style.setProperty('--size', String(Math.min(1.5, sizes[i])))
     })
     this.meters[2].hidden = !powers
-    const cost = [35, 55]
-    ;[slow, freeze].forEach((live, i) => {
-      this.powers[i].hidden = !powers
-      this.powers[i].classList.toggle('off', energy < cost[i] && live <= 0)
-      this.powers[i].classList.toggle('live', live > 0)
+    this.powers.forEach((b, i) => {
+      b.hidden = i === 2 ? !rewinds : !powers
+      b.classList.toggle('off', short[i] && !live[i])
+      b.classList.toggle('live', !!live[i])
     })
   }
 
-  boss(k: number | null): void {
+  boss(k: number | null, name = ''): void {
     $('#boss').hidden = k === null
-    if (k !== null) $('#boss i').style.transform = `scaleX(${k})`
+    if (k === null) return
+    $('#boss i').style.transform = `scaleX(${k})`
+    if ($('#boss span').textContent !== name) $('#boss span').textContent = name
+  }
+
+  progress(text: string): void {
+    if ($('#progress').textContent !== text) $('#progress').textContent = text
+  }
+
+  meter(k: number | null, name = ''): void {
+    const m = $('#meter')
+    m.hidden = k === null
+    if (k === null) return
+    m.querySelector('i')!.style.transform = `scaleX(${k})`
+    m.classList.toggle('low', name === 'Warmth' && k < 0.35)
+    if (m.querySelector('span')!.textContent !== name) m.querySelector('span')!.textContent = name
+  }
+
+  loading(on: boolean, name = ''): void {
+    const l = $('#loading')
+    l.classList.toggle('gone', !on)
+    if (on && name) l.querySelector('p')!.textContent = name
+    if (on) l.querySelector<HTMLElement>('.bar')!.hidden = true
   }
 
   bars(list: { at: Spot; k: number }[], lock: Spot | null): void {
@@ -133,7 +161,8 @@ export class Hud {
     b.textContent = text ?? ''
   }
 
-  async fade(on: boolean): Promise<void> {
+  async fade(on: boolean, dark = false): Promise<void> {
+    if (on) $('#fade').classList.toggle('dark', dark)
     $('#fade').classList.toggle('on', on)
     await pause(520)
   }

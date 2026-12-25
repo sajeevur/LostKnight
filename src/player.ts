@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { Trail } from './fx'
 import { angleDelta, clamp, damp, turnToward } from './geo'
 import type { Game } from './game'
+import type { Boon } from './save'
 import { CLIPS, GUARD, HURT, KNEEL, Rig, sample, type Pose } from './rig'
 
 interface Swing { clip: string; time: number; hit: number; reach: number; arc: number; damage: number; heavy: boolean; lunge: number }
@@ -15,14 +16,19 @@ const HEAVY: Swing = { clip: 'overhead', time: 0.88, hit: 0.5, reach: 2.9, arc: 
 
 export type HitResult = 'missed' | 'blocked' | 'parried' | 'hit'
 
-export const COST = { slow: 35, freeze: 55 }
+const COST = { slow: 35, freeze: 55, rewind: 45 }
+export type Power = keyof typeof COST
+
+interface Moment { x: number; z: number; yaw: number; hp: number }
 
 export class Player {
   readonly pos = new THREE.Vector3()
   readonly rig: Rig
   yaw = Math.PI
-  hp = 100
-  stamina = 100
+  readonly maxHp: number
+  readonly maxStamina: number
+  hp: number
+  stamina: number
   energy = 100
   state: 'free' | 'attack' | 'dodge' | 'hurt' | 'cast' | 'dead' = 'free'
   blocking = false
@@ -40,11 +46,23 @@ export class Player {
   private tired = 0
   private dir = new THREE.Vector3()
   private trail: Trail
+  private past: Moment[] = []
+  private sampled = 0
 
   constructor(private game: Game, readonly geared: boolean) {
+    this.maxHp = this.hp = 100 + 20 * this.boons('health')
+    this.maxStamina = this.stamina = 100 + 20 * this.boons('breath')
     this.rig = new Rig({ kind: 'knight', cloth: 0x1f4f73, gilded: geared })
     this.rig.addTo(game.view.scene)
     this.trail = new Trail(game.view.scene, geared ? 0xffcf7a : 0x9ff5ea)
+  }
+
+  private boons(b: Boon): number {
+    return this.game.save.boons.filter((o) => o === b).length
+  }
+
+  cost(p: Power): number {
+    return Math.round(COST[p] * Math.max(0.5, 1 - 0.15 * this.boons('hours')))
   }
 
   get alive(): boolean {
@@ -60,8 +78,9 @@ export class Player {
   }
 
   revive(): void {
-    this.hp = 100
-    this.stamina = 100
+    this.hp = this.maxHp
+    this.stamina = this.maxStamina
+    this.past = []
     this.energy = Math.max(60, this.energy)
     this.state = 'free'
     this.curse = 0
@@ -70,11 +89,11 @@ export class Player {
   }
 
   heal(n: number): void {
-    this.hp = Math.min(100, this.hp + n)
+    this.hp = Math.min(this.maxHp, this.hp + n)
   }
 
   charge(n: number): void {
-    this.energy = Math.min(100, this.energy + n)
+    this.energy = Math.min(100, this.energy + n * (1 + 0.3 * this.boons('crystal')))
   }
 
   hurt(damage: number, from: THREE.Vector3, sure = false): HitResult {
@@ -83,12 +102,13 @@ export class Player {
     const toward = Math.atan2(from.x - this.pos.x, from.z - this.pos.z)
     if (this.blocking && !sure && Math.abs(angleDelta(this.yaw, toward)) < 1.35) {
       const at = this.pos.clone().add(new THREE.Vector3(Math.sin(this.yaw) * 0.7, 1.25, Math.cos(this.yaw) * 0.7))
-      if (this.guardTime < 0.24) {
+      if (this.guardTime < 0.24 + 0.08 * this.boons('ward')) {
         g.audio.play('parry')
         g.fx.emit(at.x, at.y, at.z, 26, 0xfff0b8, { speed: 7, size: 0.045, life: 0.4 })
         g.fx.ring(at.x, at.y, at.z, 0xffe9a8, 0.2, 1.8, 0.3)
         g.stop(0.09)
         this.charge(14)
+        this.heal(5 * this.boons('ward'))
         return 'parried'
       }
       this.stamina -= damage * 1.1
@@ -105,7 +125,7 @@ export class Player {
       }
       return 'blocked'
     }
-    this.hp -= damage * (this.geared ? 0.75 : 1) * (g.settings.gentle ? 0.5 : 1)
+    this.hp -= damage * (this.geared ? 0.75 : 1) * g.fierceness
     this.rig.hit()
     this.invulnerable = 0.45
     this.vel.set(-Math.sin(toward) * 5, 0, -Math.cos(toward) * 5)
@@ -113,7 +133,11 @@ export class Player {
     g.fx.shake = Math.max(g.fx.shake, 0.4)
     g.fx.emit(this.pos.x, 1.2, this.pos.z, 14, 0xffb27a, { speed: 5, size: 0.04, life: 0.35 })
     g.sting = 1
-    if (this.hp <= 0) {
+    if (this.hp <= 0 && g.settings.difficulty === 'story' && g.rewinds && this.energy >= this.cost('rewind') && this.past.length > 12) {
+      this.hp = 1
+      this.energy -= this.cost('rewind')
+      this.rewind()
+    } else if (this.hp <= 0) {
       this.hp = 0
       this.state = 'dead'
       this.t = 0
@@ -123,6 +147,16 @@ export class Player {
       this.t = 0
     }
     return 'hit'
+  }
+
+  freezeOver(n: number): void {
+    this.hp -= n * this.game.fierceness
+    this.game.sting = Math.max(this.game.sting, 0.5)
+    if (this.hp > 0) return
+    this.hp = 0
+    this.state = 'dead'
+    this.t = 0
+    this.game.onDeath()
   }
 
   update(dt: number): void {
@@ -135,7 +169,7 @@ export class Player {
     this.t += dt
     if (this.comboWindow < 0) this.combo = 0
     if (this.curse > 0) this.curse = Math.max(0, this.curse - dt)
-    if (this.alive && this.tired <= 0 && this.state === 'free') this.stamina = Math.min(100, this.stamina + dt * (this.blocking ? 9 : 34))
+    if (this.alive && this.tired <= 0 && this.state === 'free') this.stamina = Math.min(this.maxStamina, this.stamina + dt * (this.blocking ? 9 : 34))
 
     const wish = this.dir.set(0, 0, 0)
     if (g.controllable && this.alive) {
@@ -212,6 +246,11 @@ export class Player {
 
     this.pos.addScaledVector(this.vel, dt)
     g.world.resolve(this.pos, 0.42)
+    if (this.alive && (this.sampled -= dt) <= 0) {
+      this.sampled = 0.1
+      this.past.push({ x: this.pos.x, z: this.pos.z, yaw: this.yaw, hp: this.hp })
+      if (this.past.length > 36) this.past.shift()
+    }
     this.speed = Math.hypot(this.vel.x, this.vel.z)
     this.rig.root.position.copy(this.pos)
     this.rig.root.rotation.y = this.yaw
@@ -257,16 +296,39 @@ export class Player {
       }
       return
     }
+    if (input.take('rewind')) {
+      if (!g.rewinds || this.energy < this.cost('rewind') || this.past.length < 8) return g.audio.play('deny')
+      this.energy -= this.cost('rewind')
+      return this.rewind()
+    }
     for (const power of ['slow', 'freeze'] as const) {
       if (!input.take(power)) continue
-      if (!g.powers || this.energy < COST[power]) return g.audio.play('deny')
-      this.energy -= COST[power]
+      if (!g.powers || this.energy < this.cost(power)) return g.audio.play('deny')
+      this.energy -= this.cost(power)
       this.curse = 0
       this.state = 'cast'
       this.t = 0
       g.bend(power)
       return
     }
+  }
+
+  private rewind(): void {
+    const g = this.game
+    const then = this.past[0]
+    for (const [i, m] of this.past.entries()) if (i % 2 === 0) g.fx.emit(m.x, 1.1, m.z, 5, 0x8ff5ea, { speed: 0.6, up: 0.3, size: 0.05, life: 0.9, gravity: -0.4, spread: 0.9 })
+    g.fx.ring(this.pos.x, 0.15, this.pos.z, 0x9ffff0, 5, 0.3, 0.4)
+    this.pos.set(then.x, 0, then.z)
+    this.yaw = then.yaw
+    this.hp = Math.max(this.hp, then.hp)
+    this.curse = 0
+    this.vel.set(0, 0, 0)
+    this.past = []
+    this.state = 'cast'
+    this.t = 0
+    this.invulnerable = 0.9
+    g.fx.ring(then.x, 0.15, then.z, 0x9ffff0, 0.4, 5, 0.6)
+    g.audio.play('rewind')
   }
 
   private spend(n: number): void {
@@ -298,7 +360,7 @@ export class Player {
       const dz = f.pos.z - this.pos.z
       if (Math.hypot(dx, dz) > s.reach + f.radius) continue
       if (Math.abs(angleDelta(this.yaw, Math.atan2(dx, dz))) > s.arc) continue
-      if (f.hurt(s.damage * (this.geared ? 1.35 : 1), s.heavy, this.pos)) hits++
+      if (f.hurt(s.damage * (this.geared ? 1.35 : 1) * (1 + 0.12 * this.boons('blade')), s.heavy, this.pos)) hits++
     }
     if (hits) {
       this.charge(3 * hits)

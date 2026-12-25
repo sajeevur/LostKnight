@@ -1,4 +1,4 @@
-export type Action = 'light' | 'heavy' | 'dodge' | 'slow' | 'freeze' | 'lock' | 'interact' | 'pause'
+export type Action = 'light' | 'heavy' | 'dodge' | 'slow' | 'freeze' | 'rewind' | 'lock' | 'interact' | 'pause'
 
 const KEYS: Record<string, Action> = {
   KeyJ: 'light',
@@ -7,6 +7,8 @@ const KEYS: Record<string, Action> = {
   Space: 'dodge',
   KeyQ: 'slow',
   KeyE: 'freeze',
+  KeyZ: 'rewind',
+  KeyX: 'rewind',
   Tab: 'lock',
   KeyF: 'interact',
   Enter: 'interact',

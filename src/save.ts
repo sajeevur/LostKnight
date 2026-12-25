@@ -1,4 +1,6 @@
 export type Castle = 'stood' | 'fallen'
+export type Boon = 'health' | 'blade' | 'hours' | 'breath' | 'ward' | 'crystal'
+export type Difficulty = 'story' | 'knight' | 'legend'
 
 export interface Save {
   level: number
@@ -7,13 +9,17 @@ export interface Save {
   gear: boolean
   started: boolean
   endings: string[]
+  reached: number
+  boons: Boon[]
+  rescued: number
+  version: number
 }
 
 export interface Settings {
   volume: number
   music: number
   sensitivity: number
-  gentle: boolean
+  difficulty: Difficulty
   calmFlashes: boolean
   graphics: 'auto' | 'low' | 'medium' | 'high'
 }
@@ -21,7 +27,7 @@ export interface Settings {
 const SAVE_KEY = 'lost-knight-save'
 const SETTINGS_KEY = 'lost-knight-settings'
 
-export const freshSave = (endings: string[] = []): Save => ({ level: 0, phase: 0, castle: 'stood', gear: false, started: false, endings })
+export const freshSave = (endings: string[] = []): Save => ({ level: 0, phase: 0, castle: 'stood', gear: false, started: false, endings, reached: 0, boons: [], rescued: 0, version: 2 })
 
 function read<T extends object>(key: string, fallback: T): T {
   try {
@@ -39,7 +45,18 @@ function write(key: string, value: unknown): void {
   }
 }
 
-export const loadSave = (): Save => read(SAVE_KEY, freshSave())
+export function loadSave(): Save {
+  const s = read<Save>(SAVE_KEY, { ...freshSave(), version: 1 })
+  if (s.version === 2) return s
+  const level = [0, 6, 11][s.level] ?? 0
+  return { ...s, level, phase: 0, reached: level, version: 2 }
+}
+
 export const storeSave = (s: Save): void => write(SAVE_KEY, s)
-export const loadSettings = (): Settings => read(SETTINGS_KEY, { volume: 0.7, music: 0.4, sensitivity: 1, gentle: false, calmFlashes: matchMedia('(prefers-reduced-motion: reduce)').matches, graphics: 'auto' })
+export function loadSettings(): Settings {
+  const s = read<Settings & { gentle?: boolean }>(SETTINGS_KEY, { volume: 0.7, music: 0.4, sensitivity: 1, difficulty: 'knight', calmFlashes: matchMedia('(prefers-reduced-motion: reduce)').matches, graphics: 'auto' })
+  if (s.gentle) s.difficulty = 'story'
+  delete s.gentle
+  return s
+}
 export const storeSettings = (s: Settings): void => write(SETTINGS_KEY, s)

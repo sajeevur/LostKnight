@@ -56,6 +56,35 @@ export class Telegraph {
   }
 }
 
+export class Lane {
+  readonly group = new THREE.Group()
+  private inner: THREE.Mesh
+
+  constructor(scene: THREE.Scene, x: number, z: number, yaw: number, length: number, width: number, color: number) {
+    const mat = (opacity: number) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide })
+    const sheet = () => new THREE.PlaneGeometry(width, length).rotateX(-Math.PI / 2).translate(0, 0, length / 2)
+    this.inner = new THREE.Mesh(sheet(), mat(0.34))
+    this.group.add(new THREE.Mesh(sheet(), mat(0.16)), this.inner)
+    for (const s of [-1, 1]) this.group.add(new THREE.Mesh(new THREE.PlaneGeometry(0.1, length).rotateX(-Math.PI / 2).translate((s * width) / 2, 0.01, length / 2), mat(0.9)))
+    this.group.position.set(x, 0.07, z)
+    this.group.rotation.y = yaw
+    scene.add(this.group)
+  }
+
+  progress(t: number): void {
+    this.inner.scale.z = Math.max(0.01, Math.min(1, t))
+  }
+
+  remove(): void {
+    this.group.removeFromParent()
+    this.group.children.forEach((c) => {
+      const m = c as THREE.Mesh
+      m.geometry.dispose()
+      ;(m.material as THREE.Material).dispose()
+    })
+  }
+}
+
 export class Trail {
   readonly mesh: THREE.Mesh
   private positions = new Float32Array(SEGMENTS * 2 * 3)

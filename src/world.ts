@@ -115,6 +115,20 @@ const HORIZON: Record<SkyPhoto, [number, number, number]> = {
   qwantani_sunset: [0.676, 0.676, 0.606], snow_field: [0.293, 0.293, 0.288], wasteland_clouds: [0.403, 0.456, 0.418],
 }
 
+const both = (list: [number, number][]): [number, number][] => list.flatMap(([x, z]): [number, number][] => (x ? [[x, z], [-x, z]] : [[x, z]]))
+const VILLAGE = both([[0, 54], [0, 46], [0, 38], [0, 31], [0, 26], [4, 24], [6, 20], [4, 15], [0, 12], [0, 6], [0, 0], [0, -6], [0, -9.5], [0, -12], [0, -15], [0, -20], [0, -26], [0, -33], [0, -37], [10, 40], [23, 40], [24, 27], [10, 26], [10, 9], [22, 9], [24, -5], [9, -7], [11, -16], [11, -27], [12, -36], [14, -38], [14.5, -30], [30, 40], [30, 20], [30, 4]])
+const NAV: Partial<Record<Era, [number, number][]>> = {
+  past: VILLAGE,
+  future: VILLAGE,
+  ancient: both([[0, 54], [0, 46], [0, 38], [0, 30], [0, 22], [0, 14], [0, 6], [0, -1], [3, -5], [0, -9], [0, -13], [0, -17], [11, 42], [11, 34], [11, 27], [11, 7], [11, 0], [20, 46], [21, 36], [21, 28], [21, 14], [21, 4], [22, -5], [29, 46], [30, 32], [30, 18], [30, 4], [5, 34], [5, 18], [5, 2]]),
+  temple: both([[0, -9], [0, -13], [0, -17], [0, -24], [0, -32], [0, -38], [0, -41], [4, -20], [12, -18], [13, -24], [12.5, -30], [13, -36], [12, -41], [4, -30], [4, -37]]),
+  frozen: [[4, 52], [2, 44], [-12, 46], [-26, 46], [22, 46], [11, 38], [11, 33], [11, 27], [2, 24], [-6, 20], [-22, 24], [22, 22], [26, 18], [-11, 17], [-11, 13], [-11, 9], [-20, 4], [-4, 5], [2, 2], [12, 6], [24, 4], [0, -3], [0, -8], [0, -12], [0, -16]],
+  palace: both([[0, -9], [0, -13], [0, -17], [0, -24], [0, -32], [0, -39], [5, -20], [5, -30], [13, -18], [13.5, -24], [13.5, -32], [13, -40], [6, -42]]),
+  city: both([[0, 54], [0, 46], [0, 38], [0, 31], [0, 24], [0, 16], [0, 8], [0, 3], [0, -4], [0, -8], [0, -12], [0, -16], [5, 31], [12, 31], [22, 31], [29, 31], [5, 5.5], [12, 5.5], [22, 5.5], [29, 5.5], [29, 18], [29, 44], [29, -4], [5, 44], [5, 18], [5, -5]]),
+  field: Array.from({ length: 12 * 18 }, (_, i): [number, number] => [-33 + (i % 12) * 6, -46 + Math.floor(i / 12) * 6]),
+  spire: both([[0, -9], [0, -13], [0, -17], [0, -24], [0, -32], [0, -40], [5, -20], [5, -30], [13, -17], [13.5, -27], [13, -40]]),
+}
+
 const NEEDS: Record<Era, Scan[]> = {
   past: ['stone', 'rock', 'wood', 'plaster', 'thatch', 'slate', 'bark', 'dirt', 'grass', 'cobble'],
   future: ['stone', 'rock', 'wood', 'plaster', 'thatch', 'slate', 'bark', 'dirt', 'grass', 'cobble'],
@@ -198,6 +212,8 @@ export class World {
   private mists: THREE.Object3D[] = []
   private castles: Partial<Record<Castle, { group: THREE.Group; boxes: Box[]; rounds: Round[] }>> = {}
   private castle: Castle | null = null
+  private merged: { key: string; value: [Box[], Round[]] } | null = null
+  private links: { key: string; near: number[][] } | null = null
   private falling = 0
   private skyTime = { value: 0 }
   private skyMix = { cloud: { value: 0.3 }, sunlit: { value: 1 }, flash: { value: 0 } }
@@ -324,7 +340,60 @@ export class World {
 
   private solids(): [Box[], Round[]] {
     const c = this.castle && this.castles[this.castle]
-    return c ? [this.boxes.concat(c.boxes), this.rounds.concat(c.rounds)] : [this.boxes, this.rounds]
+    if (!c) return [this.boxes, this.rounds]
+    const key = `${this.castle}|${this.boxes.length}|${this.rounds.length}`
+    if (this.merged?.key !== key) this.merged = { key, value: [this.boxes.concat(c.boxes), this.rounds.concat(c.rounds)] }
+    return this.merged.value
+  }
+
+  open(ax: number, az: number, bx: number, bz: number): boolean {
+    if (this.clearance(ax, 0.9, az, bx, 0.9, bz, 0.36) < 1) return false
+    const dx = bx - ax
+    const dz = bz - az
+    const l = dx * dx + dz * dz || 1
+    return !this.solids()[1].some((c) => {
+      const t = ((c.x - ax) * dx + (c.z - az) * dz) / l
+      return t > 0 && t < 1 && Math.hypot(ax + dx * t - c.x, az + dz * t - c.z) < c.r + 0.36
+    })
+  }
+
+  route(ax: number, az: number, bx: number, bz: number): [number, number] {
+    const nodes = NAV[this.era]
+    if (!nodes || this.open(ax, az, bx, bz)) return [bx, bz]
+    const key = `${this.castle}|${this.boxes.length}|${this.rounds.length}`
+    if (this.links?.key !== key) {
+      this.links = { key, near: nodes.map((a, i) => nodes.flatMap((b, j) => (i !== j && Math.hypot(a[0] - b[0], a[1] - b[1]) < (this.era === 'field' ? 9 : 24) && this.open(a[0], a[1], b[0], b[1]) ? [j] : []))) }
+    }
+    const cost = nodes.map(([x, z]) => (this.open(bx, bz, x, z) ? Math.hypot(x - bx, z - bz) : Infinity))
+    const onward = nodes.map((): [number, number] => [bx, bz])
+    const closest = (x: number, z: number) => nodes.reduce((m, n, i) => (Math.hypot(n[0] - x, n[1] - z) < Math.hypot(nodes[m][0] - x, nodes[m][1] - z) ? i : m), 0)
+    if (cost.every((c) => c === Infinity)) {
+      const k = closest(bx, bz)
+      cost[k] = Math.hypot(nodes[k][0] - bx, nodes[k][1] - bz)
+    }
+    const done = new Set<number>()
+    for (;;) {
+      let k = -1
+      for (let i = 0; i < nodes.length; i++) if (!done.has(i) && cost[i] < Infinity && (k < 0 || cost[i] < cost[k])) k = i
+      if (k < 0) break
+      done.add(k)
+      for (const j of this.links.near[k]) {
+        const c = cost[k] + Math.hypot(nodes[k][0] - nodes[j][0], nodes[k][1] - nodes[j][1])
+        if (c >= cost[j]) continue
+        cost[j] = c
+        onward[j] = nodes[k]
+      }
+    }
+    let best = -1
+    let least = Infinity
+    nodes.forEach(([x, z], i) => {
+      const d = Math.hypot(x - ax, z - az)
+      if (d + cost[i] >= least || !this.open(ax, az, x, z)) return
+      least = d + cost[i]
+      best = i
+    })
+    if (best < 0) best = closest(ax, az)
+    return Math.hypot(nodes[best][0] - ax, nodes[best][1] - az) < 0.7 ? onward[best] : nodes[best]
   }
 
   resolve(p: THREE.Vector3, r: number): void {

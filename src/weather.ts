@@ -5,11 +5,12 @@ import { AIR } from './materials'
 import type { View } from './view'
 import type { World } from './world'
 
-export type Sky = 'clear' | 'breeze' | 'overcast' | 'rain' | 'storm' | 'fog' | 'snow' | 'blizzard' | 'ash' | 'ashstorm'
+export type Sky = 'sandstorm' | 'clear' | 'breeze' | 'overcast' | 'rain' | 'storm' | 'fog' | 'snow' | 'blizzard' | 'ash' | 'ashstorm'
 
 interface Mix { cloud: number; rain: number; snow: number; debris: number; wind: number; fog: number; bolts: number; sun: number }
 
 const SKIES: Record<Sky, Mix> = {
+  sandstorm: { cloud: 0.5, rain: 0, snow: 0, debris: 1, wind: 1, fog: 3.2, bolts: 0, sun: 0.55 },
   clear: { cloud: 0.25, rain: 0, snow: 0, debris: 0.12, wind: 0.15, fog: 1, bolts: 0, sun: 1 },
   breeze: { cloud: 0.45, rain: 0, snow: 0, debris: 0.8, wind: 0.6, fog: 1, bolts: 0, sun: 0.9 },
   overcast: { cloud: 0.8, rain: 0, snow: 0, debris: 0.3, wind: 0.4, fog: 1.3, bolts: 0, sun: 0.45 },
