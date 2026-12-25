@@ -245,5 +245,10 @@ export function softTexture(): THREE.CanvasTexture {
 export function mist(hex: number, opacity: number): THREE.Sprite {
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: softTexture(), color: hex, opacity, transparent: true, depthWrite: false, fog: false }))
   s.userData.veil = true
+  const seen = new THREE.Vector3()
+  s.onBeforeRender = (_renderer, _scene, camera) => {
+    const depth = -seen.setFromMatrixPosition(s.matrixWorld).applyMatrix4(camera.matrixWorldInverse).z
+    s.material.opacity = opacity * THREE.MathUtils.smoothstep(depth, 10, 26)
+  }
   return s
 }
