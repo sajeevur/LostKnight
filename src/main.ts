@@ -5,7 +5,8 @@ import { Input } from './input'
 import { ENDINGS, LEVELS } from './levels'
 import { loadHeads, loadShapes, useDetail } from './assets'
 import { bakeSteps } from './materials'
-import { rateWarning, refreshRate } from './screen'
+import { Pace } from './pace'
+import { rateWarning, refreshRate, type Rate } from './screen'
 import { loadSave, loadSettings, storeSettings } from './save'
 import { $, Hud } from './ui'
 import { View, type Tier } from './view'
@@ -34,11 +35,19 @@ async function start(): Promise<void> {
   }
   await heads
 
-  const view = new View($<HTMLCanvasElement>('#view'), tier())
+  const view = new View($<HTMLCanvasElement>('#view'), tier(), touch)
   const input = new Input($('#stage'), $('#stick'), $('#pad'))
   const audio = new Audio()
   const hud = new Hud()
   const game = new Game(view, input, audio, hud, loadSave(), settings)
+  const pace = new Pace(touch, settings)
+  let warned = false
+  pace.onHeat = (heat) => {
+    view.cool(heat)
+    if (heat < 2 || warned) return
+    warned = true
+    hud.note('Your phone is getting warm, so graphics are turned down until it cools.')
+  }
   audio.setVolume(settings.volume)
   audio.setMusic(settings.music)
   hud.device(input.touch)
@@ -50,6 +59,7 @@ async function start(): Promise<void> {
   let probing = false
   const rateBox = $('#rate')
   const graphics = $<HTMLSelectElement>('#graphics')
+  const frames = $<HTMLSelectElement>('#frames')
 
   const pick = $('#pick')
 
@@ -76,7 +86,8 @@ async function start(): Promise<void> {
     $<HTMLInputElement>('#volume').value = String(settings.volume)
     $<HTMLInputElement>('#music').value = String(settings.music)
     $<HTMLInputElement>('#sense').value = String(settings.sensitivity)
-    $<HTMLSelectElement>('#graphics').value = settings.graphics
+    graphics.value = settings.graphics
+    frames.value = settings.frames
     $<HTMLSelectElement>('#difficulty').value = settings.difficulty
     $<HTMLInputElement>('#flashes').checked = settings.calmFlashes
     rateBox.hidden = true
@@ -182,26 +193,33 @@ async function start(): Promise<void> {
     storeSettings(settings)
   }
 
-  const changeGraphics = async (wanted: typeof settings.graphics) => {
+  const applyFrames = (wanted: typeof settings.frames) => {
+    settings.frames = wanted
+    frames.value = wanted
+    pace.ask()
+    storeSettings(settings)
+  }
+
+  const change = async (select: HTMLSelectElement, before: string, warn: (rate: Rate) => string | null, apply: () => void) => {
+    const wanted = select.value
     probing = true
-    graphics.disabled = true
+    graphics.disabled = frames.disabled = true
     const rate = await refreshRate()
     probing = false
-    graphics.disabled = false
-    const label = (v: string) => graphics.querySelector(`[value=${v}]`)!.textContent
-    const warning = rateWarning(wanted === 'auto' ? automatic() : wanted, rate, input.touch)
+    graphics.disabled = frames.disabled = false
+    const label = (v: string) => select.querySelector(`[value="${v}"]`)!.textContent
+    const warning = warn(rate)
     const buttons = rateBox.querySelector('div')!
     rateBox.querySelector('p')!.textContent = warning ?? `Screen running at ${rate.now} Hz.`
     rateBox.classList.toggle('plain', !warning)
     buttons.hidden = !warning
     rateBox.hidden = false
-    if (!warning) return applyGraphics(wanted)
-    const before = settings.graphics
-    graphics.value = before
+    if (!warning) return apply()
+    select.value = before
     $('#rate-yes').textContent = `Use ${label(wanted)}`
     $('#rate-no').textContent = `Keep ${label(before)}`
     $('#rate-yes').onclick = () => {
-      applyGraphics(wanted)
+      apply()
       rateBox.hidden = true
     }
     $('#rate-no').onclick = () => {
@@ -210,9 +228,13 @@ async function start(): Promise<void> {
     rateBox.scrollIntoView({ block: 'nearest' })
   }
 
-  $<HTMLSelectElement>('#graphics').onchange = (e) => {
-    const wanted = (e.target as HTMLSelectElement).value as typeof settings.graphics
-    void changeGraphics(wanted)
+  graphics.onchange = () => {
+    const wanted = graphics.value as typeof settings.graphics
+    void change(graphics, settings.graphics, (rate) => rateWarning(wanted === 'auto' ? automatic() : wanted, rate, input.touch, settings.frames === 'max'), () => applyGraphics(wanted))
+  }
+  frames.onchange = () => {
+    const wanted = frames.value as typeof settings.frames
+    void change(frames, settings.frames, (rate) => rateWarning(tier(), rate, input.touch, wanted === 'max'), () => applyFrames(wanted))
   }
   $<HTMLSelectElement>('#difficulty').onchange = (e) => {
     settings.difficulty = (e.target as HTMLSelectElement).value as typeof settings.difficulty
@@ -239,7 +261,7 @@ async function start(): Promise<void> {
   })
   document.addEventListener('gesturestart', (e) => e.preventDefault())
 
-  if (DEV) Object.assign(window, { game })
+  if (DEV) Object.assign(window, { game, pace })
   bar.style.transform = 'scaleX(1)'
   await frame()
   await showTitle()
@@ -247,14 +269,19 @@ async function start(): Promise<void> {
   let last = performance.now()
   const loop = (now: number) => {
     requestAnimationFrame(loop)
+    if (probing || (game.paused && !view.stale)) {
+      last = now
+      return
+    }
+    if (!pace.due(now, game.mode !== 'play' || game.modal)) return
     const ms = now - last
     last = now
-    if (probing) return
     if (DEV && (window as unknown as { hold?: boolean }).hold) return
     game.step(ms / 1000)
     view.render(ms / 1000)
-    if (settings.graphics === 'auto' && ms < 400) {
-      const lower = view.measure(ms)
+    if (settings.graphics === 'auto' && game.mode === 'play' && !game.modal && ms < 400) {
+      view.gauge(pace.limit)
+      const lower = view.measure(ms, pace.limit)
       if (lower) view.setTier(lower)
     }
   }

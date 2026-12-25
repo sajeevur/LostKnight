@@ -59,7 +59,7 @@ export async function texture(path: string, srgb: boolean, repeat = 0, limit = 0
   const t = new THREE.Texture(await picture(path, limit))
   if (srgb) t.colorSpace = THREE.SRGBColorSpace
   t.wrapS = t.wrapT = THREE.RepeatWrapping
-  t.anisotropy = 8
+  t.anisotropy = cap(2, 4, 8)
   if (repeat) t.repeat.setScalar(1 / repeat)
   t.needsUpdate = true
   return t

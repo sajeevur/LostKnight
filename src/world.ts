@@ -603,6 +603,7 @@ export class World {
       }),
     )
     mesh.frustumCulled = false
+    mesh.renderOrder = 2
     this.group.add(mesh)
     return mesh
   }
@@ -690,17 +691,22 @@ export class World {
           #define H(q) fract(sin(dot(q, vec2(127.1, 311.7))) * 43758.5453)
           float gn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
             return mix(mix(H(i), H(i + vec2(1, 0)), f.x), mix(H(i + vec2(0, 1)), H(i + vec2(1, 1)), f.x), f.y); }
-          vec3 spread(sampler2D t, vec2 uv, float k){ return mix(texture2D(t, uv).rgb, texture2D(t, uv * 0.61 + 0.37).rgb, k); }
+          vec3 spread(sampler2D t, vec2 uv, float k){ vec3 a = vec3(0.0), b = vec3(0.0); if (k < 1.0) a = texture2D(t, uv).rgb; if (k > 0.0) b = texture2D(t, uv * 0.61 + 0.37).rgb; return mix(a, b, k); }
           void main() {
           vec2 gu = vGround / ${size[0].toFixed(2)}; vec2 du = vGround / ${size[1].toFixed(2)}; vec2 cu = vGround / ${size[2].toFixed(2)};
           float swap = smoothstep(0.35, 0.65, gn(vGround * 0.21 + 3.0));
-          vec3 cobbleC = texture2D(cobbleMap, cu).rgb; vec3 dirtC = spread(dirtMap, du, swap); vec3 baseC = spread(map, gu, swap);
-          vec3 cobbleR = texture2D(cobbleN, cu).rgb; vec3 dirtR = spread(dirtN, du, swap); vec3 baseR = spread(normalMap, gu, swap);
           float broad = gn(vGround * 0.35) * 0.6 + gn(vGround * 1.7) * 0.4;
-          float edge = vPaved + (broad - 0.5) * 0.55 + (dirtC.g - 0.6) * 0.5;
+          float lean = vPaved + (broad - 0.5) * 0.55;
+          float room = ${tech ? '1.0' : 'smoothstep(0.24, 0.46, gn(vGround * 0.22 + 7.0) + 0.22)'};
+          vec3 cobbleC = vec3(0.6), dirtC = vec3(0.6), baseC = vec3(0.6); vec3 cobbleR = vec3(0.5, 0.5, 0.8), dirtR = cobbleR, baseR = cobbleR;
+          if (lean > 0.03 && room > 0.0) { cobbleC = texture2D(cobbleMap, cu).rgb; cobbleR = texture2D(cobbleN, cu).rgb; }
+          bool covered = room >= 1.0 && lean - 0.3 + (cobbleC.g - 0.6) * 0.9 >= 0.78;
+          if (lean > 0.12 && !covered) { dirtC = spread(dirtMap, du, swap); dirtR = spread(dirtN, du, swap); }
+          float edge = lean + (dirtC.g - 0.6) * 0.5;
           float wDirt = smoothstep(0.32, 0.52, edge);
-          float wCobble = smoothstep(0.6, 0.78, edge + (cobbleC.g - 0.6) * 0.9) * ${tech ? '1.0' : 'smoothstep(0.24, 0.46, gn(vGround * 0.22 + 7.0) + 0.22)'};
-          float puddle = wet * smoothstep(0.6, 0.7, gn(vGround * 0.28 + 20.0) - (cobbleC.g - 0.6) * 0.12 * wCobble) * wDirt;`)
+          float wCobble = smoothstep(0.6, 0.78, edge + (cobbleC.g - 0.6) * 0.9) * room;
+          if ((wDirt < 1.0 && !covered) || uSnow > 0.0) { baseC = spread(map, gu, swap); baseR = spread(normalMap, gu, swap); }
+          float puddle = wet > 0.0 ? wet * smoothstep(0.6, 0.7, gn(vGround * 0.28 + 20.0) - (cobbleC.g - 0.6) * 0.12 * wCobble) * wDirt : 0.0;`)
         .replace('#include <map_fragment>', `vec3 gc = baseC * grassTint * (0.8 + broad * 0.42);
           ${this.era === 'past' || this.era === 'future' ? 'float meadow = smoothstep(0.15, 0.95, clamp((0.5 - vPaved) * 1.56 + 0.2, 0.0, 1.0)) * smoothstep(41.0, 37.0, abs(vGround.x)); gc *= mix(vec3(1.0), vec3(0.62, 0.6, 0.5), meadow);' : ''}
           vec3 dc = dirtC * pathTint * 0.92;
@@ -715,6 +721,7 @@ export class World {
     }
     const mesh = new THREE.Mesh(g, mat)
     mesh.receiveShadow = true
+    mesh.renderOrder = 1
     this.group.add(mesh)
   }
 

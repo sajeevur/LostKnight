@@ -22,6 +22,7 @@ export interface Settings {
   difficulty: Difficulty
   calmFlashes: boolean
   graphics: 'auto' | 'low' | 'medium' | 'high'
+  frames: 'auto' | '30' | '60' | 'max'
 }
 
 const SAVE_KEY = 'lost-knight-save'
@@ -54,7 +55,7 @@ export function loadSave(): Save {
 
 export const storeSave = (s: Save): void => write(SAVE_KEY, s)
 export function loadSettings(): Settings {
-  const s = read<Settings & { gentle?: boolean }>(SETTINGS_KEY, { volume: 0.7, music: 0.4, sensitivity: 1, difficulty: 'knight', calmFlashes: matchMedia('(prefers-reduced-motion: reduce)').matches, graphics: 'auto' })
+  const s = read<Settings & { gentle?: boolean }>(SETTINGS_KEY, { volume: 0.7, music: 0.4, sensitivity: 1, difficulty: 'knight', calmFlashes: matchMedia('(prefers-reduced-motion: reduce)').matches, graphics: 'auto', frames: 'auto' })
   if (s.gentle) s.difficulty = 'story'
   delete s.gentle
   return s
