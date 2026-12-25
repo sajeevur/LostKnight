@@ -219,9 +219,22 @@ function scatter(w: World, b: Builder, spots: [number, number, number][], rand: 
 }
 
 function shard(b: Builder, x: number, y: number, z: number, h: number, r: number, lean: Vec, paint: Paint = ICE): void {
-  b.add(new THREE.CylinderGeometry(r * 0.72, r, h * 0.72, 6, 1), paint, { p: [x, y + h * 0.36, z], r: lean, vary: 0.12 })
-  const e = new THREE.Vector3(0, h * 0.36 + h * 0.14, 0).applyEuler(new THREE.Euler(...lean))
-  b.add(new THREE.ConeGeometry(r * 0.72, h * 0.28, 6), paint, { p: [x + e.x, y + h * 0.36 + e.y, z + e.z], r: lean })
+  const n = 5 + (Math.abs(Math.round(x * 7 + z * 3)) % 3)
+  const wild = (k: number, q: number) => {
+    const f = Math.sin(k * 12.99 + x * 4.1 + z * 7.7 + q * 3.3) * 43758.5
+    return f - Math.floor(f)
+  }
+  const around = Array.from({ length: n }, (_, k) => ({ a: ((k + (wild(k, 1) - 0.5) * 0.7) / n) * Math.PI * 2, d: r * (0.72 + wild(k, 2) * 0.5), top: h * (0.5 + wild(k, 3) * 0.32) }))
+  const tip = new THREE.Vector3((wild(1, 4) - 0.5) * r * 0.9, h, (wild(2, 5) - 0.5) * r * 0.9)
+  const at = (k: number, up: boolean) => {
+    const { a, d, top } = around[k % n]
+    return new THREE.Vector3(Math.sin(a) * d * (up ? 0.8 : 1), up ? top : 0, Math.cos(a) * d * (up ? 0.8 : 1))
+  }
+  const points: THREE.Vector3[] = []
+  for (let k = 0; k < n; k++) points.push(at(k, false), at(k + 1, false), at(k + 1, true), at(k, false), at(k + 1, true), at(k, true), at(k, true), at(k + 1, true), tip)
+  const g = new THREE.BufferGeometry().setFromPoints(points)
+  g.computeVertexNormals()
+  b.add(g, paint, { p: [x, y, z], r: lean, vary: 0.12 })
 }
 
 function frozen(w: World, b: Builder, flames: Flame[]): void {
@@ -229,7 +242,8 @@ function frozen(w: World, b: Builder, flames: Flame[]): void {
   const ridge = (x0: number, x1: number, z: number) => {
     w.solid((x0 + x1) / 2, z, x1 - x0, 3.4, 6)
     for (let x = x0 + 0.8; x < x1; x += 1.5) {
-      b.add(new THREE.IcosahedronGeometry(1.9, 3), COLD_ROCK, { p: [x, 0.9 + rand(), z + (rand() - 0.5) * 1.4], noise: 1.5, s: [1, 1.5 + rand() * 0.7, 1] })
+      b.rock(COLD_ROCK, 1.75 + rand() * 0.5, { p: [x, 0.7 + rand() * 0.5, z + (rand() - 0.5) * 1.2], s: [1.15, 1, 1] })
+      if (rand() < 0.7) b.rock(COLD_ROCK, 1.1 + rand() * 0.5, { p: [x + rand(), 2.3 + rand() * 0.6, z + (rand() - 0.5) * 0.9] })
       if (rand() < 0.75) shard(b, x + (rand() - 0.5), 1.2, z + (rand() - 0.5) * 2, 3 + rand() * 4.6, 0.4 + rand() * 0.5, [(rand() - 0.5) * 0.7, rand() * 3, (rand() - 0.5) * 0.7], rand() < 0.5 ? ICE : DEEP_ICE)
     }
   }

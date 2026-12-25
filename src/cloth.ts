@@ -136,9 +136,11 @@ export class Cape {
       const blow = AIR.force.value
       const wx = (bx * 1.1 + gust * (0.6 + blow * 2.4) + blow * 1.7) * (y / H)
       const wz = (bz * 1.1 + gust * (0.3 + blow * 1.2) + blow * 0.8) * (y / H)
-      const vx = (p.x - o.x) * 0.965
-      const vy = (p.y - o.y) * 0.965
-      const vz = (p.z - o.z) * 0.965
+      const speed = Math.hypot(p.x - o.x, p.y - o.y, p.z - o.z)
+      const calm = 0.965 * Math.min(1, (10 * s * dt) / (speed || 1))
+      const vx = (p.x - o.x) * calm
+      const vy = Math.min((p.y - o.y) * calm, 2.4 * s * dt)
+      const vz = (p.z - o.z) * calm
       o.copy(p)
       p.x += vx + wx * dt * dt * 3
       p.y += vy - 9.8 * dt * dt
@@ -174,7 +176,7 @@ export class Cape {
           p.x = root.x + ((p.x - root.x) / (d || 1)) * r
           p.z = root.z + ((p.z - root.z) / (d || 1)) * r
         }
-        if (p.y < root.y + 0.04) p.y = root.y + 0.04
+        p.y = Math.min(Math.max(p.y, root.y + 0.04), this.anchorL.y + 0.06 * s)
       }
     }
   }

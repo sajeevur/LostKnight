@@ -269,8 +269,16 @@ const EXTRA: Partial<Record<Surface, string>> = {
     diffuseColor.rgb = mix(vec3(0.03, 0.028, 0.025), vec3(0.05), lead); roughnessFactor = mix(0.07 + wave * 0.12, 0.7, lead);
     normal = normalize(normal + (vec3(wave, fract(wave * 7.3), 0.5) - 0.5) * 0.09);
     totalEmissiveRadiance += vColor * (1.0 - lead) * (0.35 + 0.65 * wave) * room * 1.7;`,
-  ice: `float edgeOn = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 2.0);
-    totalEmissiveRadiance += vColor * vec3(0.05, 0.2, 0.32) * (0.35 + edgeOn * 1.6);`,
+  ice: `vec3 toEye = normalize(vViewPosition); float facing = saturate(dot(normal, toEye)); float edgeOn = pow(1.0 - facing, 3.0);
+    vec3 within = inverseTransformDirection(refract(-toEye, normal, 0.76), viewMatrix); float fracture = 0.0; float milk = 0.0;
+    for (int i = 1; i < 4; i++) { vec3 q = vPlace + within * (float(i) * 0.24 - 0.12); vec3 layer = texture2D(map, vec2(q.x + q.z * 0.62, q.y + q.z * 0.31) * (0.2 + float(i) * 0.05)).rgb; fracture += smoothstep(0.86, 1.0, layer.g) / float(i); milk += layer.g / 3.0; }
+    vec3 depthTint = exp(-vec3(1.9, 0.5, 0.2) * (0.25 + facing * 0.85)) * (0.35 + vColor * 0.95);
+    vec3 passing = vec3(0.12, 0.2, 0.26);
+    #if defined(USE_ENVMAP) && defined(ENVMAP_TYPE_CUBE_UV)
+    passing = textureCubeUV(envMap, envMapRotation * within, 0.34).rgb * envMapIntensity;
+    #endif
+    totalEmissiveRadiance += passing * depthTint * (0.4 + milk * 0.75 + fracture * 0.55) * (1.0 - edgeOn) * (1.0 - cap);
+    diffuseColor.rgb = mix(diffuseColor.rgb * 0.2 + fracture * 0.16 * vColor, diffuseColor.rgb, cap); roughnessFactor = mix(clamp(roughnessFactor * 0.55, 0.05, 0.5), roughnessFactor, cap);`,
   facade: `vec3 face = inverseTransformDirection(normalize(vNormal), viewMatrix); bool sideways = abs(face.x) > abs(face.z); vec2 grid = sideways ? vPlace.zy : vPlace.xy;
     if (abs(face.y) < 0.5 && vPlace.y > 3.6) {
       vec2 pane = grid / vec2(1.5, 2.3); vec2 id = floor(pane); vec2 f = fract(pane);
