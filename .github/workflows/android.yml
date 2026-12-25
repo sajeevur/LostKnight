@@ -1,0 +1,39 @@
+name: Android APK
+
+on:
+  push:
+    branches: [android-apk]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - run: npm run build
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.10.2
+      - run: gradle --no-daemon assembleRelease
+        working-directory: android
+      - run: |
+          cp android/app/build/outputs/apk/release/app-release.apk the-lost-knight.apk
+          $(ls -d $ANDROID_HOME/build-tools/35* | head -1)/apksigner verify --verbose the-lost-knight.apk
+          $(ls -d $ANDROID_HOME/build-tools/35* | head -1)/aapt2 dump badging the-lost-knight.apk | head -20
+      - uses: actions/upload-artifact@v4
+        with:
+          name: the-lost-knight-apk
+          path: the-lost-knight.apk
+          if-no-files-found: error
