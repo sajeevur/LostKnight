@@ -47,7 +47,7 @@ const GRADE = {
       if (sun.z > 0.0) {
         vec2 stepv = (sun.xy - vUv) / float(RAYS) * 0.85; vec2 p = vUv + stepv * h(vUv + fract(time)); float w = 1.0; float acc = 0.0;
         for (int i = 0; i < RAYS; i++) { vec3 s = texture2D(tDiffuse, clamp(p, 0.001, 0.999)).rgb; acc += smoothstep(1.3, 5.0, dot(s, vec3(0.333))) * w; w *= 0.95; p += stepv; }
-        c += sunColor * acc / float(RAYS) * sun.z * 0.2;
+        c += sunColor * acc / float(RAYS) * sun.z * 0.24 * exp(-2.6 * length((sun.xy - vUv) * vec2(aspect, 1.0)));
       }
       #endif
       float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
