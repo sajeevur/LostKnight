@@ -11,6 +11,7 @@ export interface Save {
 
 export interface Settings {
   volume: number
+  music: number
   sensitivity: number
   gentle: boolean
   calmFlashes: boolean
@@ -40,5 +41,5 @@ function write(key: string, value: unknown): void {
 
 export const loadSave = (): Save => read(SAVE_KEY, freshSave())
 export const storeSave = (s: Save): void => write(SAVE_KEY, s)
-export const loadSettings = (): Settings => read(SETTINGS_KEY, { volume: 0.7, sensitivity: 1, gentle: false, calmFlashes: matchMedia('(prefers-reduced-motion: reduce)').matches, graphics: 'auto' })
+export const loadSettings = (): Settings => read(SETTINGS_KEY, { volume: 0.7, music: 0.4, sensitivity: 1, gentle: false, calmFlashes: matchMedia('(prefers-reduced-motion: reduce)').matches, graphics: 'auto' })
 export const storeSettings = (s: Settings): void => write(SETTINGS_KEY, s)

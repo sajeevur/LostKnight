@@ -17,6 +17,7 @@ interface Loop { gain: GainNode; filter: BiquadFilterNode }
 
 export class Audio {
   volume = 0.7
+  musicVolume = 0.4
   mood: Mood = 'off'
   place: Place = 'off'
   wind = 0.2
@@ -75,7 +76,7 @@ export class Audio {
     this.echo.gain.value = 0.25
     this.dry.connect(this.echo).connect(hall).connect(this.master)
     this.music = c.createGain()
-    this.music.gain.value = 0.34
+    this.music.gain.value = this.musicVolume * 0.3
     this.music.connect(this.dry)
 
     this.noise = c.createBuffer(1, c.sampleRate * 3, c.sampleRate)
@@ -131,6 +132,11 @@ export class Audio {
   setVolume(v: number): void {
     this.volume = v
     if (this.ctx) this.master.gain.value = v * v * 1.9
+  }
+
+  setMusic(v: number): void {
+    this.musicVolume = v
+    if (this.ctx) this.music.gain.setTargetAtTime(v * 0.3, this.ctx.currentTime, 0.05)
   }
 
   private get live(): boolean {

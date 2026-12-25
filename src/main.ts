@@ -32,6 +32,7 @@ async function start(): Promise<void> {
   const hud = new Hud()
   const game = new Game(view, input, audio, hud, loadSave(), settings)
   audio.setVolume(settings.volume)
+  audio.setMusic(settings.music)
   hud.device(input.touch)
   input.onDevice = () => hud.device(input.touch)
 
@@ -58,6 +59,7 @@ async function start(): Promise<void> {
     $('#restart').hidden = $('#quit').hidden = title_
     $('#resume').textContent = title_ ? 'Done' : 'Resume'
     $<HTMLInputElement>('#volume').value = String(settings.volume)
+    $<HTMLInputElement>('#music').value = String(settings.music)
     $<HTMLInputElement>('#sense').value = String(settings.sensitivity)
     $<HTMLSelectElement>('#graphics').value = settings.graphics
     $<HTMLInputElement>('#gentle').checked = settings.gentle
@@ -121,6 +123,11 @@ async function start(): Promise<void> {
   $<HTMLInputElement>('#volume').oninput = (e) => {
     settings.volume = Number((e.target as HTMLInputElement).value)
     audio.setVolume(settings.volume)
+    storeSettings(settings)
+  }
+  $<HTMLInputElement>('#music').oninput = (e) => {
+    settings.music = Number((e.target as HTMLInputElement).value)
+    audio.setMusic(settings.music)
     storeSettings(settings)
   }
   $<HTMLInputElement>('#sense').oninput = (e) => {
