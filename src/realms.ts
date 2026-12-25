@@ -34,6 +34,12 @@ export const SPOTS = {
   mirrors: [[-12.5, -18], [12.5, -18], [12.5, -35], [-12.5, -35]] as [number, number][],
 }
 
+function block(w: number, d: number, h: number, top: number, rows = 1): THREE.BufferGeometry {
+  const g = new THREE.CylinderGeometry(Math.SQRT1_2 * top, Math.SQRT1_2, h, 4, rows).rotateY(Math.PI / 4).scale(w, 1, d).toNonIndexed()
+  g.computeVertexNormals()
+  return g
+}
+
 function column(b: Builder, w: World, x: number, z: number, h: number, r: number, paint: Paint, broken: boolean, trim: Paint): void {
   b.box(paint, r * 2.9, 0.5, r * 2.9, { p: [x, 0.25, z] })
   b.lathe(paint, [[r * 1.25, 0.5], [r * 1.25, 0.8], [r, 1.05], [r * 1.04, h * 0.45], [r * 0.9, h * 0.94], [r * 0.95, h]], {
@@ -72,8 +78,8 @@ function ancient(w: World, b: Builder, flames: Flame[]): void {
   for (const s of [-1, 1]) {
     for (const z of [30, 4]) {
       b.box(SAND, 3, 1, 3, { p: [s * 15, 0.5, z] })
-      b.add(new THREE.CylinderGeometry(0.75, 1.15, 10, 4), SAND, { p: [s * 15, 6, z], r: [0, Math.PI / 4, 0] })
-      b.add(new THREE.ConeGeometry(0.75, 1.3, 4), GOLD, { p: [s * 15, 11.65, z], r: [0, Math.PI / 4, 0] })
+      b.add(block(1.63, 1.63, 10, 0.65, 10), SAND, { p: [s * 15, 6, z] })
+      b.add(block(1.06, 1.06, 1.3, 0.001), GOLD, { p: [s * 15, 11.65, z] })
       for (let k = 0; k < 6; k++) b.box(k % 2 ? LAPIS : GOLD, 0.5 - (k % 3) * 0.12, 0.16, 0.04, { p: [s * 15, 3 + k * 1.1, z + 0.8 - k * 0.04], r: [-0.04, 0, 0] })
       w.solid(s * 15, z, 3, 3, 9)
     }
@@ -82,42 +88,39 @@ function ancient(w: World, b: Builder, flames: Flame[]): void {
     for (const e of [-1, 1]) b.box(SAND, 0.42, 0.24, 15.2, { p: [s * 14.5 + e * 2.12, 0.6, 17] }).box(SAND, 4.6, 0.24, 0.42, { p: [s * 14.5, 0.6, 17 + e * 7.36] })
     for (let k = 0; k < 7; k++) b.cyl({ hex: k % 2 ? 0x5d8a3c : 0x74994a, mat: 'leather' }, 0.26, 0.24, 0.02, 14, { p: [s * 14.5 + Math.sin(k * 2.4) * 1.3, 0.545, 12 + k * 1.5], r: [0.02, k, 0.01] })
     w.solid(s * 14.5, 17, 4.6, 15, 0.6)
-    b.box(SAND, 2.2, 1.3, 5, { p: [s * 6.2, 0.65, -6] })
-    b.ball(SAND, 0.95, { p: [s * 6.2, 2, -7], s: [0.9, 0.85, 1.9] }, 24)
-    b.ball(SAND, 0.75, {
-      p: [s * 6.2, 2.7, -5], s: [0.95, 1.25, 0.95],
-      shape: (v) => {
-        if (v.z < 0) return
-        const bump = (x: number, y: number, wx: number, wy: number, h: number) => h * Math.exp(-(((v.x - x) / wx) ** 2) - ((v.y - y) / wy) ** 2)
-        v.z += bump(0, 0.06, 0.075, 0.17, 0.2) - bump(0.24, 0.2, 0.13, 0.07, 0.12) - bump(-0.24, 0.2, 0.13, 0.07, 0.12) + bump(0.24, 0.2, 0.075, 0.045, 0.07) + bump(-0.24, 0.2, 0.075, 0.045, 0.07)
-          + bump(0, 0.34, 0.4, 0.05, 0.06) + bump(0, -0.22, 0.2, 0.04, 0.075) - bump(0, -0.27, 0.19, 0.018, 0.05) + bump(0, -0.32, 0.17, 0.04, 0.07) + bump(0, -0.62, 0.2, 0.14, 0.1)
-      },
-    }, 44)
-    b.lathe(LAPIS, [[1.0, 2.2], [0.95, 3], [0.7, 3.65], [0.001, 3.8]], { p: [s * 6.2, 0, -5.25], seg: 24, arc: [0.8, Math.PI * 2 - 1.6] })
-    for (const q of [-0.45, 0.45]) b.ball(SAND, 0.32, { p: [s * 6.2 + q, 1.5, -3.9], s: [0.8, 0.7, 2.6] }, 14)
-    w.solid(s * 6.2, -6, 2.2, 5, 3)
-    b.add(new THREE.CylinderGeometry(6.4, 7.6, 11, 4, 1), SAND, { p: [s * 11.5, 5.5, -12.5], r: [0, Math.PI / 4, 0], s: [1.15, 1, 0.42] })
-    b.box(SAND, 12.4, 1, 4.6, { p: [s * 11.5, 11.4, -12.5] })
+    b.box(SAND, 2.5, 1.1, 5.4, { p: [s * 6.3, 0.55, -6] }).box(SAND, 2.7, 0.22, 5.6, { p: [s * 6.3, 1.18, -6] })
+    b.model('sphinx', { p: [s * 6.3, 1.27, -6.15], s: [1.08, 1.08, 1.08], vary: 0.02 })
+    w.solid(s * 6.3, -6, 2.6, 5.5, 4)
+    b.add(block(12.6, 4.6, 11, 0.86, 11), SAND, { p: [s * 11.5, 5.5, -12.5] })
+    b.box(SAND, 11.2, 0.4, 4.3, { p: [s * 11.5, 11.15, -12.5] }).box(SAND, 11.8, 0.7, 4.8, { p: [s * 11.5, 11.7, -12.5] })
+    b.box(SAND, 2.1, 8, 3.3, { p: [s * 5.35, 4, -12.5] })
     w.solid(s * 11.6, -12.5, 14.6, 4.2, 11)
-    b.box(GOLD, 9, 0.24, 0.1, { p: [s * 11, 9.6, -9.75], r: [-0.1, 0, 0] })
-    for (let k = 0; k < 5; k++) b.box(k % 2 ? LAPIS : TERRACOTTA, 0.9, 1.7, 0.12, { p: [s * (7.6 + k * 1.75), 6.6, -9.46], r: [-0.1, 0, 0] })
-    b.banner(0x1f6f8a, 1.5, 5.6, { p: [s * 5.7, 6.4, -9.2] })
+    b.panel('relief', 8, 4, { p: [s * 12.3, 5.9, -10.34], r: [-0.0293, 0, 0] }, s < 0)
+    b.cyl(WOOD, 0.09, 0.14, 13.6, 12, { p: [s * 7.1, 6.8, -9.95] }).ball(GOLD, 0.2, { p: [s * 7.1, 13.7, -9.95] }, 14)
+    b.banner(0x1f6f8a, 1.2, 4.6, { p: [s * 7.75, 10.9, -9.9] })
     b.box(SAND, 1.8, 7, 34, { p: [s * 18, 3.5, -30] })
     w.solid(s * 18, -30, 1.8, 34, 7)
-    for (let k = 0; k < 6; k++) {
-      b.box(TERRACOTTA, 0.12, 2.6, 3.4, { p: [s * 17.05, 3.2, -17 - k * 5] })
-      b.box(GOLD, 0.16, 0.12, 3.7, { p: [s * 17.02, 4.6, -17 - k * 5] })
-      for (let q = 0; q < 3; q++) b.box(q % 2 ? GOLD : LAPIS, 0.18, 0.9 + (q + k) % 3 * 0.35, 0.45, { p: [s * 17, 3, -18 - k * 5 + q] })
-    }
+    b.box(SAND, 2.5, 0.45, 34.2, { p: [s * 18, 7.2, -30] })
+    for (let k = 0; k < 4; k++) b.panel('relief', 7.7, 3.85, { p: [s * 17.07, 3.75, -18.9 - k * 7.75], r: [0, (-s * Math.PI) / 2, 0] }, s < 0)
+    b.panel('relief', 11, 5.5, { p: [s * 9.7, 4.5, -45.77] }, s > 0)
     for (const z of [-24.5, -41]) column(b, w, s * 7, z, 6.6, 0.85, SAND, false, LAPIS)
     brazier(b, w, s * 4.4, -15.5, flames)
     brazier(b, w, s * 10, -43, flames)
     brazier(b, w, s * 5.2, 40, flames, 0.5)
   }
-  b.box(SAND, 8.4, 4.4, 4.2, { p: [0, 9.1, -12.5] })
-  b.torus(GOLD, 1.05, 0.13, { p: [0, 9.2, -10.35], seg: 40 })
-  b.ball(GOLD, 0.72, { p: [0, 9.2, -10.4], s: [1, 1, 0.4] }, 24)
-  for (const s of [-1, 1]) for (let k = 0; k < 6; k++) b.box(k % 2 ? LAPIS : GOLD, 2.7 - k * 0.32, 0.22, 0.12, { p: [s * (2.3 - k * 0.1), 9.75 - k * 0.24, -10.36], r: [0, 0, s * 0.16] })
+  b.box(SAND, 13, 3.5, 3.7, { p: [0, 9.2, -12.5] }).box(SAND, 13.2, 0.5, 4.3, { p: [0, 11.15, -12.5] })
+  b.torus(GOLD, 1.05, 0.13, { p: [0, 9.2, -10.55], seg: 40 })
+  b.ball(GOLD, 0.72, { p: [0, 9.2, -10.6], s: [1, 1, 0.4] }, 24)
+  for (const s of [-1, 1]) {
+    b.tube(GOLD, [[s * 0.8, 9.5, -10.56], [s * 1.9, 9.95, -10.56], [s * 3.2, 9.98, -10.56], [s * 3.85, 9.8, -10.56]], 0.11, { taper: 0.4 })
+    for (const [row, paint, long] of [[0, LAPIS, 1.35], [1, TERRACOTTA, 0.85], [2, GOLD, 0.45]] as const) for (let k = 0; k < 15; k++) {
+      const a = s * (0.12 + k * 0.066)
+      const len = long * (1 - k * 0.028)
+      const x = s * (0.98 + k * 0.185)
+      const y = 9.62 + Math.sin(0.35 + k * 0.17) * 0.36
+      b.ball(paint, 1, { p: [x + Math.sin(a) * len * 0.5, y - Math.cos(a) * len * 0.5, -10.61 + row * 0.035], s: [0.1, len * 0.52, 0.05], r: [0, 0, a] }, 8)
+    }
+  }
   b.box(SAND, 38, 9, 2.4, { p: [0, 4.5, -47] })
   w.solid(0, -47, 38, 2.4, 9)
   for (let k = 0; k < 3; k++) b.box(SAND, 11 - k * 2.4, 0.3, 5 - k * 1.2, { p: [0, 0.15 + k * 0.3, -43.2 - k * 0.6] })
@@ -143,8 +146,11 @@ function ancient(w: World, b: Builder, flames: Flame[]): void {
     b.rock(SAND_ROCK, 1.6 + rand() * 3, { p: [Math.sin(a) * d, w.rim(Math.sin(a) * d, Math.cos(a) * d + 4) - 0.3, Math.cos(a) * d + 4] }, true)
   }
   for (const [x, z, s] of [[-70, -86, 46], [18, -112, 62], [92, -78, 38]]) {
-    for (let k = 0; k < 9; k++) b.add(new THREE.CylinderGeometry(s * 0.72 * (1 - (k + 1) / 9.3), s * 0.72 * (1 - k / 9.3), s / 9, 4), { hex: 0xd9b27c, mat: 'sandstone' }, { p: [x, k * (s / 9) + s / 18 - 2, z], r: [0, Math.PI / 4, 0] })
-    b.add(new THREE.ConeGeometry(s * 0.09, s * 0.1, 4), GOLD, { p: [x, s * 0.99, z], r: [0, Math.PI / 4, 0] })
+    for (let k = 0; k < 10; k++) {
+      const wide = s * 1.02 * (1 - k / 10.4)
+      b.add(block(wide, wide, s / 10, (9.4 - k) / (10.4 - k)), { hex: k > 7 ? 0xf3e2c2 : 0xd9b27c, mat: 'sandstone' }, { p: [x, k * (s / 10) + s / 20 - 2, z], vary: 0.03 })
+    }
+    b.add(block(s * 0.04, s * 0.04, s * 0.04, 0.001), GOLD, { p: [x, s * 1.02 - 2, z] })
   }
   for (let i = 0; i < 20; i++) {
     const near = i < 8
@@ -420,6 +426,12 @@ function field(w: World, b: Builder, flames: Flame[], smokes: Flame[]): void {
   const rand = rng(631)
   const clear = (x: number, z: number, r: number) => kept(w, x, z, -1.6) ? false : Math.abs(x) < 4 + r * 0.4 && z > 20 ? false : !w.rounds.some((q) => Math.hypot(q.x - x, q.z - z) < q.r + r + 2)
   for (const [x, z, h] of [[-13, 38, 5], [12, 30, 3], [-20, 14, 6.4], [19, 6, 2.6], [9, -14, 5]]) column(b, w, x, z, h, 0.8, SAND, h < 6, LAPIS)
+  b.model('sphinx', { p: [-27, -1, 13], r: [0.16, 1.05, 0.34], s: [1.5, 1.5, 1.5] })
+  w.rounds.push({ x: -27, z: 13, r: 3.6 })
+  const lean: Vec = [-0.3, -0.75, 0.12]
+  const face = new THREE.Vector3(0, 0, 0.47).applyEuler(new THREE.Euler(...lean))
+  b.box(SAND, 7.9, 4.1, 0.9, { p: [25, 1.35, -25], r: lean }).panel('relief', 7.7, 3.85, { p: [25 + face.x, 1.35 + face.y, -25 + face.z], r: lean })
+  w.rounds.push({ x: 25, z: -25, r: 3.2 })
   for (const [x, z] of [[14, 42], [-16, 26], [22, 18], [-10, -6], [16, -22], [-22, -20]]) {
     for (let k = 0; k < 5; k++) shard(b, x + (rand() - 0.5) * 2.6, -0.3, z + (rand() - 0.5) * 2.6, 2.4 + rand() * 4.4, 0.4 + rand() * 0.5, [(rand() - 0.5) * 0.9, rand() * 3, (rand() - 0.5) * 0.9], k % 2 ? ICE : DEEP_ICE)
     w.rounds.push({ x, z, r: 1.7 })

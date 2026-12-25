@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { PROPS, propMaps, SCANS, scan, type Maps, type Prop, type Scan } from './assets'
+import { CARVED, PROPS, propMaps, SCANS, scan, type Maps, type Prop, type Scan } from './assets'
 
 export type Surface =
   | Scan | Prop | 'plain' | 'pane' | 'water' | 'marble' | 'ice' | 'facade' | 'banner' | 'mail' | 'skin' | 'glow'
@@ -356,7 +356,7 @@ export function makeSurface(name: Surface): THREE.Material {
     roughness: name === 'plain' ? 0.8 : 1,
     side: cloth ? THREE.DoubleSide : THREE.FrontSide,
     ...(maps_ ?? {}),
-    ...(name in SCANS || name === 'facade' || name === 'banner' || prop ? { defines: { STANDARD: '', PACKED: '', ...(prop && name !== 'rocks' ? { METAL: '' } : {}) } } : {}),
+    ...(name in SCANS || name === 'facade' || name === 'banner' || prop ? { defines: { STANDARD: '', PACKED: '', ...(prop && !CARVED.includes(name) ? { METAL: '' } : {}) } } : {}),
   })
 }
 
@@ -413,7 +413,7 @@ export function skinMaterial(h: { map: THREE.Texture; normalMap: THREE.Texture; 
     s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
       #if NUM_DIR_LIGHTS > 0
       float turn = dot(normal, directionalLights[0].direction);
-      reflectedLight.directDiffuse += diffuseColor.rgb * directionalLights[0].color * vec3(0.085, 0.026, 0.016) * smoothstep(-0.4, 0.1, turn) * (1.0 - smoothstep(0.1, 0.6, turn));
+      reflectedLight.directDiffuse += diffuseColor.rgb * directionalLights[0].color * vec3(0.05, 0.018, 0.012) * smoothstep(-0.4, 0.1, turn) * (1.0 - smoothstep(0.1, 0.6, turn));
       #endif`)
   }
   m.customProgramCacheKey = () => 'skin'

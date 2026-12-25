@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import type { FoeKind } from './foes'
 import type { Game } from './game'
 import type { Paint } from './geo'
+import { AIR } from './materials'
 import { SPOTS } from './realms'
 import { storeSave } from './save'
 import type { Look } from './rig'
@@ -149,8 +150,16 @@ export async function mirrors(g: Game, interrupt: Wave): Promise<void> {
   })
   const beam = () => {
     const m = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.1, 0.1, 1, 12, 1, true).rotateX(N / 2).translate(0, 0, 0.5),
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 3.6, 1.5), transparent: true, opacity: 0.62, depthWrite: false, blending: THREE.AdditiveBlending }),
+      new THREE.CylinderGeometry(0.17, 0.17, 1, 20, 1, true).rotateX(N / 2).translate(0, 0, 0.5),
+      new THREE.ShaderMaterial({
+        uniforms: { time: AIR.time }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+        vertexShader: 'varying vec3 n; varying vec3 e; varying vec3 w; void main(){ vec4 p = modelMatrix * vec4(position, 1.0); w = p.xyz; n = normalize(mat3(modelMatrix) * (normal * vec3(1.0, 1.0, 0.0))); e = cameraPosition - p.xyz; gl_Position = projectionMatrix * viewMatrix * p; }',
+        fragmentShader: `uniform float time; varying vec3 n; varying vec3 e; varying vec3 w;
+          float h(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+          float s(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(mix(h(i), h(i + vec3(1,0,0)), f.x), mix(h(i + vec3(0,1,0)), h(i + vec3(1,1,0)), f.x), f.y), mix(mix(h(i + vec3(0,0,1)), h(i + vec3(1,0,1)), f.x), mix(h(i + vec3(0,1,1)), h(i + vec3(1,1,1)), f.x), f.y), f.z); }
+          void main(){ float c = pow(abs(dot(normalize(n), normalize(e))), 3.2); float dust = 0.55 + 0.6 * s(w * 1.6 + vec3(0.0, -time * 0.25, time * 0.1)) + 0.5 * pow(s(w * 9.0 + time * 0.4), 6.0) * 4.0;
+            float near = smoothstep(0.4, 2.6, length(e)); gl_FragColor = vec4(vec3(1.0, 0.78, 0.42) * c * dust * 0.9 * near, 1.0); }`,
+      }),
     )
     g.keep(m)
     return m
@@ -159,7 +168,7 @@ export async function mirrors(g: Game, interrupt: Wave): Promise<void> {
   const shaft = beam()
   shaft.position.set(M[0][0], 16, M[0][1])
   shaft.rotation.x = N / 2
-  shaft.scale.set(2.2, 2.2, 14)
+  shaft.scale.set(1.5, 1.5, 14)
   const angle = aims.map((a, i) => a + (turns[i] * N) / 2)
   const shown = [...angle]
   const right = (i: number) => turns[i] % 4 === 0

@@ -101,7 +101,7 @@ export function foliage(atlas: 'plants' | 'leaves'): THREE.Material {
       .replace('void main() {', 'uniform float uSnow; varying float vShade;\nvoid main() {')
       .replace('#include <color_fragment>', atlas === 'leaves'
         ? 'float lum = dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1)); diffuseColor.rgb = mix(diffuseColor.rgb * 1.2, lum * vColor * 3.4, 0.82);'
-        : 'diffuseColor.rgb *= vColor;')
+        : 'diffuseColor.rgb *= mix(vec3(1.0), vColor, smoothstep(-0.004, 0.02, diffuseColor.g - diffuseColor.r));')
       .replace('#include <alphatest_fragment>', `${LEVEL.replace('SHARP', '0.3')}\n#include <alphatest_fragment>\n diffuseColor.rgb *= vShade;`)
       .replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0'))
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>

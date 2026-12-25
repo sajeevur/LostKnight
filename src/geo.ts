@@ -258,6 +258,14 @@ export class Builder {
     return this.add(shape(part), { hex, mat: name }, { vary: 0.06, ...o })
   }
 
+  panel(name: Prop, w: number, h: number, o: PartOptions = {}, flip = false): this {
+    const g = new THREE.PlaneGeometry(w, h)
+    g.userData.mapped = true
+    const uv = g.getAttribute('uv')
+    if (flip) for (let i = 0; i < uv.count; i++) uv.setX(i, 1 - uv.getX(i))
+    return this.add(g, { hex: 0xffffff, mat: name }, { vary: 0.04, ...o })
+  }
+
   prism(paint: Paint, w: number, h: number, d: number, o: PartOptions = {}): this {
     const shape = new THREE.Shape([new THREE.Vector2(-w / 2, 0), new THREE.Vector2(w / 2, 0), new THREE.Vector2(0, h)])
     const g = new THREE.ExtrudeGeometry(shape, { depth: d, bevelEnabled: false })
