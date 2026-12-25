@@ -409,13 +409,16 @@ function city(w: World, b: Builder, flames: Flame[]): void {
     if (Math.hypot(x, z + 56) < 18) continue
     tower(x, z, 8 + rand() * 9, 8 + rand() * 9, 22 + rand() * 60, false)
   }
-  for (const [x, z, r] of [[-5, 34, 0.3], [5.4, 26, -0.4], [-4.8, 6, 1.2]] as const) {
-    b.box(DARK_PANEL, 2, 0.75, 4.2, { p: [x, 0.62, z], r: [0, r, 0.05], round: 0.3 })
-    b.box({ hex: 0x20303e, mat: 'ice' }, 1.6, 0.6, 2, { p: [x, 1.15, z], r: [0, r, 0.05], round: 0.26 })
-    for (const s of [-1, 1]) b.box(glow(s > 0 ? 0xff3030 : 0xcfeaff), 1.5, 0.07, 0.05, { p: [x + Math.sin(r) * s * -2.1, 0.7, z + Math.cos(r) * s * -2.1], r: [0, r, 0] })
-    w.rounds.push({ x, z, r: 1.6 })
+  if (w.era === 'city') for (const [x, z, r, hex, lit] of [[-5, 34, 0.3, 0x3a3230, false], [5.2, 25.5, 2.9, 0x2f8f9c, true], [-4.7, 6, 1.2, 0x352c2a, false], [-5.2, 48, 0.04, 0x9c2f3c, true], [5.3, 12.4, 3.2, 0xd8dade, true]] as const) {
+    b.model('car', { p: [x, 0, z], r: [0, r, 0], s: [1.06, 1.06, 1.06], vary: 0 }, hex)
+    const at = (u: number, y: number, v: number): Vec => [x + u * Math.cos(r) + v * Math.sin(r), y, z - u * Math.sin(r) + v * Math.cos(r)]
+    if (lit) for (const e of [-1, 1]) {
+      b.box(glow(0xff2a2a), 0.76, 0.035, 0.03, { p: at(e * 0.45, 0.848, -2.29), r: [0, r, 0], round: 0 })
+      b.box(glow(0xdff2ff), 0.36, 0.032, 0.05, { p: at(e * 0.63, 0.7, 2.13), r: [0, r, 0], round: 0 })
+    }
+    for (const v of [-1.3, 1.3]) w.rounds.push({ x: x + v * Math.sin(r), z: z + v * Math.cos(r), r: 1.15 })
   }
-  flames.push({ x: -5, y: 1.1, z: 34, s: 0.8 }, { x: -4.8, y: 1.1, z: 6, s: 0.7 })
+  flames.push({ x: -4.6, y: 0.95, z: 35.2, s: 0.85 }, { x: -3.5, y: 0.95, z: 6.4, s: 0.75 })
   for (const s of [-1, 1]) {
     for (const z of [38.5, 29, 23.5, 9.5]) {
       b.cyl(DARK_PANEL, 0.36, 0.42, 1.15, 16, { p: [s * 6.6, 0.58, z] }).torus(CHROME, 0.38, 0.03, { p: [s * 6.6, 1.12, z], r: [Math.PI / 2, 0, 0] })

@@ -21,7 +21,7 @@ export const skyAzimuth = (s: SkyPhoto): number => SKY_AZIMUTH[s]
 export const LANDS = { alps: 30, desert: 27, snow: 27, koppie: 27 } as const
 export type LandPhoto = keyof typeof LANDS
 
-export const PROPS = ['barrel', 'crate', 'chest', 'bucket', 'basket', 'lantern', 'mace', 'door', 'pit', 'stump', 'log', 'cannon', 'palm', 'shield', 'shieldrim', 'rocks', 'sphinx', 'relief'] as const
+export const PROPS = ['barrel', 'crate', 'chest', 'bucket', 'basket', 'lantern', 'mace', 'door', 'pit', 'stump', 'log', 'cannon', 'palm', 'shield', 'shieldrim', 'rocks', 'sphinx', 'relief', 'car'] as const
 export type Prop = (typeof PROPS)[number]
 export const CARVED: Prop[] = ['rocks', 'sphinx', 'relief']
 
@@ -146,7 +146,7 @@ export const twigCards = () => twigs!
 export const plantMaps = (name: 'plants' | 'leaves'): Maps => plants![name]
 
 export async function propMaps(name: Prop): Promise<Maps> {
-  const fine = name === 'shield' || name === 'sphinx' || name === 'relief'
+  const fine = name === 'shield' || name === 'sphinx' || name === 'relief' || name === 'car'
   const [map, normalMap] = await Promise.all([texture(`props/${name}_c.webp`, true, 0, cap(fine ? 512 : 256, fine ? 1024 : 512, 0)), texture(`props/${name}_n.jpg`, false, 0, cap(fine ? 512 : 256, name === 'shield' || !fine ? 512 : 1024, 0))])
   return { map, normalMap }
 }

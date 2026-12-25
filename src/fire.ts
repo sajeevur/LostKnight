@@ -27,11 +27,12 @@ const FLAME_FRAGMENT = `uniform float time; varying vec3 vRay; varying vec3 vEye
     p.x -= vLean * y * y * 0.28;
     vec3 q = vec3(p.x * 2.3, y * 1.7 - t * 1.7, p.z * 2.3) + vSeed * 11.0;
     float lick = n3(q) * 0.62 + n3(q * 2.1 + 5.0) * 0.28 + n3(q * 4.3) * 0.1;
-    p.x += (n3(vec3(y * 2.2 - t * 1.5, vSeed * 9.0, t * 0.4)) - 0.5) * 0.62 * y;
-    p.z += (n3(vec3(y * 2.2 - t * 1.5, vSeed * 5.0 + 20.0, t * 0.4)) - 0.5) * 0.62 * y;
+    float stray = 0.6 * y * (1.0 - 0.62 * smoothstep(0.6, 1.7, y));
+    p.x += (n3(vec3(y * 1.5 - t * 1.5, vSeed * 9.0, t * 0.4)) - 0.5) * stray;
+    p.z += (n3(vec3(y * 1.5 - t * 1.5, vSeed * 5.0 + 20.0, t * 0.4)) - 0.5) * stray;
     float r = length(p.xz);
-    float wide = 0.42 * pow(max(0.0, 1.0 - y / 2.15), 0.75) * smoothstep(-0.08, 0.28, y) + 0.02;
-    return clamp((1.0 - r / wide) * 1.25 + (lick - 0.52) * (1.0 + y * 1.5), 0.0, 1.0) * smoothstep(2.15, 0.9, y + (0.5 - lick) * 0.9);
+    float wide = 0.42 * pow(max(0.0, 1.0 - y / 2.15), 0.85) * smoothstep(-0.08, 0.28, y) + 0.02;
+    return clamp((1.0 - r / wide) * 1.25 + (lick - 0.52) * (1.0 + y * 2.5), 0.0, 1.0) * smoothstep(2.15, 0.9, y + (0.5 - lick) * 0.9);
   }
   void main(){
     vec3 dir = normalize(vRay); vec3 o = vEye;

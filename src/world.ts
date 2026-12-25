@@ -169,9 +169,9 @@ const NEEDS: Record<Era, (Scan | Prop)[]> = {
   temple: ['stone', 'sandstone', 'flagstone', 'rock', 'sand', 'wood', 'bark', 'plaster', 'rocks', 'palm', 'basket', 'crate', 'sphinx', 'relief'],
   frozen: ['stone', 'rock', 'snow', 'wood', 'bark', 'rocks', 'stump', 'log', 'crate', 'barrel'],
   palace: ['stone', 'rock', 'snow', 'wood', 'bark', 'rocks', 'chest'],
-  city: ['stone', 'panel', 'wood', 'bark', 'rocks'],
+  city: ['stone', 'panel', 'wood', 'bark', 'rocks', 'car'],
   spire: ['stone', 'panel', 'wood', 'bark', 'rocks'],
-  field: ['stone', 'sandstone', 'scorched', 'dirt', 'rock', 'wood', 'bark', 'panel', 'plaster', 'rocks', 'stump', 'log', 'cannon', 'barrel', 'crate', 'sphinx', 'relief'],
+  field: ['stone', 'sandstone', 'scorched', 'dirt', 'rock', 'wood', 'bark', 'panel', 'plaster', 'rocks', 'stump', 'log', 'cannon', 'barrel', 'crate', 'sphinx', 'relief', 'car'],
   final: ['stone', 'rock', 'wood', 'bark', 'rocks'],
 }
 
