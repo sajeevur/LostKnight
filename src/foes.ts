@@ -426,7 +426,7 @@ export const BOSSES: Record<BossKind, BossSpec> = {
     help: [[['swordsman', -7, 4], ['swordsman', 7, 4]], [['archer', -8, -4], ['archer', 8, -4]]],
   },
   colossus: {
-    name: 'The Sunken Colossus', look: { kind: 'brute', theme: 'stone', cloth: 0x7a5c34, size: 2.05 }, hp: 390, power: 1.06, radius: 1.2, height: 3.7, speed: 2.1, color: 0xffb648,
+    name: 'The Sunken Colossus', look: { kind: 'brute', theme: 'stone', cloth: 0x7a5c34, size: 2.05 }, hp: 330, power: 0.92, radius: 1.2, height: 3.7, speed: 2.1, color: 0xffb648,
     near: ['slam', 'spikes', 'sweep', 'slam'], far: ['spikes', 'charge', 'spikes'], shot: 'orb', blinks: false, curses: false,
     lines: ['The stones shift. Something older wakes inside them.', 'Cracks of light run through the giant.'],
     help: [[['spearman', -8, 6], ['spearman', 8, 6]], [['priest', -10, 2], ['priest', 10, 2]]],

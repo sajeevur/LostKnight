@@ -83,15 +83,15 @@ export class Game {
   }
 
   get toughness(): number {
-    return { story: 0.72, knight: 1, legend: 1.32 }[this.settings.difficulty] * (1 + (this.mode === 'title' ? 0 : this.save.level) * 0.045)
+    return { story: 0.72, knight: 1, legend: 1.18 }[this.settings.difficulty] * (1 + (this.mode === 'title' ? 0 : this.save.level) * 0.045)
   }
 
   get fierceness(): number {
-    return { story: 0.5, knight: 1, legend: 1.4 }[this.settings.difficulty] * (1 + this.save.level * 0.03)
+    return { story: 0.5, knight: 1, legend: 1.2 }[this.settings.difficulty] * (1 + this.save.level * 0.03)
   }
 
   get patience(): number {
-    return { story: 1.5, knight: Math.max(0.72, 1 - this.save.level * 0.025), legend: 0.6 }[this.settings.difficulty]
+    return { story: 1.5, knight: Math.max(0.72, 1 - this.save.level * 0.025), legend: Math.max(0.62, 0.82 - this.save.level * 0.02) }[this.settings.difficulty]
   }
 
   async title(): Promise<void> {
