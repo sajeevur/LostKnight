@@ -4,10 +4,12 @@ import android.app.Activity;
 import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
+import android.view.Display;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 
@@ -39,6 +41,7 @@ public class MainActivity extends Activity {
         settings.setDomStorageEnabled(true);
         settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setTextZoom(100);
+        web.addJavascriptInterface(new Screen(), "LostKnightScreen");
         setContentView(web);
         web.loadUrl("file:///android_asset/index.html");
     }
@@ -73,6 +76,30 @@ public class MainActivity extends Activity {
         web.evaluateJavascript(BACK, result -> {
             if (!"\"stay\"".equals(result)) finish();
         });
+    }
+
+    @SuppressWarnings("deprecation")
+    private Display screen() {
+        return getWindowManager().getDefaultDisplay();
+    }
+
+    private final class Screen {
+        @JavascriptInterface
+        public float refreshRate() {
+            return screen().getRefreshRate();
+        }
+
+        @JavascriptInterface
+        public float maxRefreshRate() {
+            Display.Mode current = screen().getMode();
+            float best = current.getRefreshRate();
+            for (Display.Mode mode : screen().getSupportedModes()) {
+                if (mode.getPhysicalWidth() == current.getPhysicalWidth() && mode.getPhysicalHeight() == current.getPhysicalHeight()) {
+                    best = Math.max(best, mode.getRefreshRate());
+                }
+            }
+            return best;
+        }
     }
 
     @SuppressWarnings("deprecation")

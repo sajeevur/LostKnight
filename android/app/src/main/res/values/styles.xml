@@ -1,6 +1,5 @@
 <resources>
     <color name="night">#0B0D10</color>
-    <color name="field">#1F4F73</color>
     <style name="Game" parent="android:Theme.Material.NoActionBar.Fullscreen">
         <item name="android:windowBackground">@color/night</item>
         <item name="android:statusBarColor">@android:color/transparent</item>

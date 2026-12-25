@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#B3272E" android:pathData="M54,34 C50,24 40,20 27,24 C33,26 35,30 34,34 C30,34 27,37 26,42 C33,39 40,40 46,44 Z" />
-    <path android:fillColor="#C4CCD6" android:pathData="M54,31 C41,31 35,40 35,52 L35,70 C40,77 47,81 54,83 C61,81 68,77 73,70 L73,52 C73,40 67,31 54,31 Z" />
-    <path android:fillColor="#98A3B0" android:pathData="M54,31 C67,31 73,40 73,52 L73,70 C68,77 61,81 54,83 Z" />
-    <path android:fillColor="#0B0D10" android:pathData="M38,51 L70,51 L70,56 L38,56 Z" />
-    <path android:fillColor="#E0A94A" android:pathData="M52,31 L56,31 L56,83 L52,83 Z M35,57.500 L73,57.500 L73,60 L35,60 Z" />
-    <path android:fillColor="#0B0D10" android:pathData="M61,65 h2 v2 h-2 Z M65,65 h2 v2 h-2 Z M61,69 h2 v2 h-2 Z M65,69 h2 v2 h-2 Z M45,65 h2 v2 h-2 Z M41,65 h2 v2 h-2 Z M45,69 h2 v2 h-2 Z M41,69 h2 v2 h-2 Z" />
+    <group android:pivotX="54" android:pivotY="54" android:scaleX="0.86" android:scaleY="0.86" android:translateX="1.5" android:translateY="2">
+        <path android:fillColor="#C8202C" android:pathData="M54,32 C51,20 39,14 23,19 C30,21 33,25 32,29 C27,29 23,33 22,39 C31,36 40,38 46,43 Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M54,29 C40,29 33,39 33,52 L33,71 C39,79 46,83 54,86 C62,83 69,79 75,71 L75,52 C75,39 68,29 54,29 Z" />
+        <path android:fillColor="#D5E0EA" android:pathData="M54,29 C68,29 75,39 75,52 L75,71 C69,79 62,83 54,86 Z" />
+        <path android:fillColor="#1D3E5C" android:pathData="M37,49 L71,49 L71,55 L37,55 Z" />
+        <path android:fillColor="#F2A81D" android:pathData="M51.5,29 L56.5,29 L56.5,86 L51.5,86 Z M33,57 L75,57 L75,60.5 L33,60.5 Z" />
+        <path android:fillColor="#1D3E5C" android:pathData="M61,65 h2.6 v2.6 h-2.6 Z M66,65 h2.6 v2.6 h-2.6 Z M61,70 h2.6 v2.6 h-2.6 Z M66,70 h2.6 v2.6 h-2.6 Z M44.4,65 h2.6 v2.6 h-2.6 Z M39.4,65 h2.6 v2.6 h-2.6 Z M44.4,70 h2.6 v2.6 h-2.6 Z M39.4,70 h2.6 v2.6 h-2.6 Z" />
+    </group>
 </vector>

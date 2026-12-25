@@ -2,6 +2,9 @@ plugins {
     id 'com.android.application'
 }
 
+def signingStore = System.getenv('SIGNING_STORE')
+def buildNumber = (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
+
 android {
     namespace 'com.sajeevur.lostknight'
     compileSdk 35
@@ -10,13 +13,25 @@ android {
         applicationId 'com.sajeevur.lostknight'
         minSdk 26
         targetSdk 35
-        versionCode 1
-        versionName '0.1.0'
+        versionCode buildNumber
+        versionName "0.2.${buildNumber}"
+    }
+
+    signingConfigs {
+        if (signingStore) {
+            release {
+                storeFile file(signingStore)
+                storeType 'pkcs12'
+                storePassword System.getenv('SIGNING_PASSWORD')
+                keyAlias 'lostknight'
+                keyPassword System.getenv('SIGNING_PASSWORD')
+            }
+        }
     }
 
     buildTypes {
         release {
-            signingConfig signingConfigs.debug
+            signingConfig signingStore ? signingConfigs.release : signingConfigs.debug
             minifyEnabled false
         }
     }
