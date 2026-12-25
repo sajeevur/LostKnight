@@ -37,14 +37,10 @@ export async function refreshRate(): Promise<Rate> {
   return { now, max: now }
 }
 
-export function rateWarning(tier: Tier, rate: Rate, touch: boolean): string | null {
+export function rateWarning(tier: Tier, rate: Rate, touch: boolean, unlimited: boolean): string | null {
   if (rate.now < 50) return `Your screen is running at ${rate.now} Hz, so movement will look choppy in every mode. Battery saver is the usual cause.`
-  if (rate.max > rate.now + 20 && tier !== 'low') {
-    return `Your screen is running at ${rate.now} Hz but can run at ${rate.max} Hz. For smoother movement, raise the refresh rate in your display settings and turn off battery saver.`
-  }
-  if (tier === 'high' && rate.now >= 90) {
-    return `Your screen is running at ${rate.now} Hz. High graphics may not keep up with it, so movement can feel uneven${touch ? ' and the battery will drain faster' : ''}.`
-  }
-  if (tier === 'high' && touch) return `Your screen is running at ${rate.now} Hz. High graphics are heavy for a phone and may drop below that.`
+  if (touch && unlimited && rate.max >= 90) return `Your screen can run at ${rate.max} Hz. Drawing that often heats the phone and drains the battery quickly.`
+  if (touch && tier === 'high') return `Your screen is running at ${rate.now} Hz. High graphics may drop below that, and they heat the phone.`
+  if (!touch && tier === 'high' && rate.now >= 90) return `Your screen is running at ${rate.now} Hz. High graphics may not keep up with it, so movement can feel uneven.`
   return null
 }

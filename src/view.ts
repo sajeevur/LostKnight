@@ -4,11 +4,21 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js'
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js'
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
 import { AIR } from './materials'
 import type { World } from './world'
 
 export type Tier = 'low' | 'medium' | 'high'
+
+const EASE = [1, 0.85, 0.72, 0.6]
+
+function lightenShaders(): void {
+  const chunks = THREE.ShaderChunk as Record<string, string>
+  chunks.shadowmap_pars_fragment = chunks.shadowmap_pars_fragment.replace(/shadow = texture2DCompare\( shadowMap, shadowCoord\.xy, shadowCoord\.z \);(?=\s*#endif)/, `
+    vec2 cell = shadowCoord.xy * shadowMapSize - 0.5; vec2 part = fract(cell); vec2 texel = 1.0 / shadowMapSize; vec2 corner = (floor(cell) + 0.5) * texel;
+    shadow = mix(mix(texture2DCompare(shadowMap, corner, shadowCoord.z), texture2DCompare(shadowMap, corner + vec2(texel.x, 0.0), shadowCoord.z), part.x),
+      mix(texture2DCompare(shadowMap, corner + vec2(0.0, texel.y), shadowCoord.z), texture2DCompare(shadowMap, corner + texel, shadowCoord.z), part.x), part.y);`)
+  chunks.lights_fragment_begin = chunks.lights_fragment_begin.replaceAll('RE_Direct( directLight, geometryPosition', 'if ( directLight.color != vec3( 0.0 ) ) RE_Direct( directLight, geometryPosition')
+}
 
 export const TIERS: Record<Tier, { ratio: number; shadow: number; grass: number; density: number; post: boolean; ao: boolean; rays: number; samples: number; flame: number }> = {
   low: { ratio: 1, shadow: 1024, grass: 1700, density: 0.3, post: false, ao: false, rays: 0, samples: 0, flame: 8 },
@@ -42,11 +52,11 @@ const GRADE = {
       }
       vec2 d = bent - 0.5; float r = length(d);
       float split = (slow * 0.006 + curse * 0.01 + freeze * 0.003) * r;
-      vec3 c = vec3(texture2D(tDiffuse, bent + d * split * 2.0).r, texture2D(tDiffuse, bent).g, texture2D(tDiffuse, bent - d * split * 2.0).b);
+      vec3 c = split > 0.0 ? vec3(texture2D(tDiffuse, bent + d * split * 2.0).r, texture2D(tDiffuse, bent).g, texture2D(tDiffuse, bent - d * split * 2.0).b) : texture2D(tDiffuse, bent).rgb;
       #if RAYS > 0
       if (sun.z > 0.0) {
-        vec2 stepv = (sun.xy - vUv) / float(RAYS) * 0.85; vec2 p = vUv + stepv * h(vUv + fract(time)); float w = 1.0; float acc = 0.0;
-        for (int i = 0; i < RAYS; i++) { vec3 s = texture2D(tDiffuse, clamp(p, 0.001, 0.999)).rgb; acc += smoothstep(1.3, 5.0, dot(s, vec3(0.333))) * w; w *= 0.95; p += stepv; }
+        vec2 stepv = (sun.xy - vUv) / float(RAYS) * 0.85; vec2 p = vUv + stepv * h(vUv + fract(time)); float acc = 0.0;
+        for (int i = 0; i < RAYS; i++) { vec3 s = texture2D(tDiffuse, clamp(p, 0.001, 0.999)).rgb; acc += smoothstep(1.3, 5.0, dot(s, vec3(0.333))) * exp(-1.64 * float(i) / float(RAYS)); p += stepv; }
         c += sunColor * acc / float(RAYS) * sun.z * 0.24 * exp(-2.6 * length((sun.xy - vUv) * vec2(aspect, 1.0)));
       }
       #endif
@@ -61,6 +71,8 @@ const GRADE = {
       c = max(vec3(0.0), (c - 0.18) * 1.06 + 0.18);
       c += (h(vUv + fract(time * 0.7)) - 0.5) * 0.012;
       gl_FragColor = vec4(c, 1.0);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
     }`,
 }
 
@@ -84,12 +96,20 @@ export class View {
   private white = new THREE.Color(0xe6eefc)
   private glare = 1
   private lens = 0
+  private warmth = 0
+  private strain = 0
+  private light = 0
+  private loads: number[] = []
+  private turn = 0
+  stale = true
 
-  constructor(canvas: HTMLCanvasElement, tier: Tier) {
+  constructor(canvas: HTMLCanvasElement, tier: Tier, private phone: boolean) {
     this.tier = tier
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: tier === 'low', powerPreference: 'high-performance' })
+    if (phone) lightenShaders()
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: tier === 'low', powerPreference: phone ? 'default' : 'high-performance' })
     this.renderer.shadowMap.enabled = true
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
+    this.renderer.shadowMap.type = phone ? THREE.BasicShadowMap : THREE.PCFSoftShadowMap
+    this.renderer.shadowMap.autoUpdate = !phone
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
     this.pmrem = new THREE.PMREMGenerator(this.renderer)
     this.sun.castShadow = true
@@ -102,6 +122,7 @@ export class View {
 
   setTier(tier: Tier): void {
     this.tier = tier
+    this.strain = 0
     const t = TIERS[tier]
     this.sun.shadow.map?.dispose()
     this.sun.shadow.map = null
@@ -140,10 +161,14 @@ export class View {
       const bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.34, 0.7, 1.05)
       const bright = bloom.materialHighPassFilter
       bright.fragmentShader = bright.fragmentShader.replace('vec4 texel = texture2D( tDiffuse, vUv );', 'vec4 texel = min(texture2D(tDiffuse, vUv), vec4(4.0));')
+      if (this.phone) {
+        const size = bloom.setSize.bind(bloom)
+        bloom.setSize = (w, h) => size(w / 2, h / 2)
+        bloom.compositeMaterial.uniforms.bloomFactors.value = [0.8, 0.6, 0.4, 0.2, 2.1]
+      }
       this.composer.addPass(bloom)
-      this.grade = new ShaderPass({ ...GRADE, defines: { RAYS: t.rays } } as never)
+      this.grade = new ShaderPass({ ...GRADE, defines: { RAYS: this.phone ? Math.min(8, t.rays) : t.rays } } as never)
       this.composer.addPass(this.grade)
-      this.composer.addPass(new OutputPass())
     }
     this.resize()
   }
@@ -151,7 +176,7 @@ export class View {
   resize(): void {
     const w = innerWidth
     const h = innerHeight
-    const ratio = Math.min(devicePixelRatio, TIERS[this.tier].ratio) * this.scaleDown
+    const ratio = Math.min(devicePixelRatio, TIERS[this.tier].ratio) * this.scaleDown * EASE[Math.max(this.warmth, this.strain)]
     this.renderer.setPixelRatio(ratio)
     this.renderer.setSize(w, h, false)
     this.composer?.setPixelRatio(ratio)
@@ -159,6 +184,12 @@ export class View {
     this.camera.aspect = w / h
     this.camera.fov = w < h ? 72 : 56
     this.camera.updateProjectionMatrix()
+    this.stale = true
+  }
+
+  cool(heat: number): void {
+    this.warmth = heat
+    this.resize()
   }
 
   dressFor(world: World): void {
@@ -210,6 +241,8 @@ export class View {
   }
 
   render(dt: number): void {
+    this.stale = false
+    if (this.phone) this.renderer.shadowMap.needsUpdate = this.turn++ % (this.warmth > 1 ? 3 : 2) === 0
     if (this.composer && this.grade) {
       const u = this.grade.uniforms
       u.time.value += dt
@@ -221,20 +254,53 @@ export class View {
       const s = this.sunDir.clone().multiplyScalar(200).add(this.camera.position)
       const facing = this.camera.getWorldDirection(new THREE.Vector3()).dot(this.sunDir)
       s.project(this.camera)
-      u.sun.value.set(s.x * 0.5 + 0.5, s.y * 0.5 + 0.5, Math.max(0, Math.min(1, (facing - 0.35) * 2.2)) * this.glare * this.glare)
+      u.sun.value.set(s.x * 0.5 + 0.5, s.y * 0.5 + 0.5, Math.max(0, Math.min(1, (facing - 0.35) * 2.2)) * this.glare * this.glare * (this.warmth ? 0 : 1))
       u.lens.value = this.lens
       u.sunColor.value.copy(this.sun.color)
       this.composer.render(dt)
     } else this.renderer.render(this.scene, this.camera)
   }
 
-  measure(ms: number): Tier | null {
+  gauge(limit: number): void {
+    if (!this.phone || this.turn % 24) return
+    const gl = this.renderer.getContext() as WebGL2RenderingContext
+    const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
+    if (!sync) return
+    gl.flush()
+    const start = performance.now()
+    const bell = new MessageChannel()
+    bell.port1.onmessage = () => {
+      const spent = performance.now() - start
+      if (spent < 50 && !gl.isContextLost() && gl.getSyncParameter(sync, gl.SYNC_STATUS) !== gl.SIGNALED) return bell.port2.postMessage(0)
+      gl.deleteSync(sync)
+      bell.port1.close()
+      this.weigh(spent, 1000 / Math.min(60, limit))
+    }
+    bell.port2.postMessage(0)
+  }
+
+  weigh(spent: number, slot: number): void {
+    this.loads.push(spent / slot)
+    if (this.loads.length < 7) return
+    const load = this.loads.sort((a, b) => a - b)[3]
+    this.loads = []
+    const before = this.strain
+    if (load > (this.strain ? 0.8 : 0.65)) this.strain = Math.min(2, this.strain + 1)
+    this.light = load < 0.3 ? this.light + 1 : 0
+    if (this.light > 8 && this.strain) {
+      this.strain--
+      this.light = 0
+    }
+    if (this.strain !== before) this.resize()
+  }
+
+  measure(ms: number, limit: number): Tier | null {
     this.frames.push(ms)
     if (this.frames.length < 90) return null
     const sorted = this.frames.sort((a, b) => a - b)
     const median = sorted[45]
     this.frames = []
-    if (median < 25) return null
+    if (median < Math.max(25, 1500 / limit)) return null
     if (this.scaleDown > 0.75) {
       this.scaleDown -= 0.15
       this.resize()

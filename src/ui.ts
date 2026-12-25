@@ -137,8 +137,12 @@ export class Hud {
   }
 
   hint(h: Hint, touch: boolean): void {
+    this.note(HINTS[h][touch ? 0 : 1])
+  }
+
+  note(text: string): void {
     const el = $('#hint')
-    el.textContent = HINTS[h][touch ? 0 : 1]
+    el.textContent = text
     el.classList.add('on')
     clearTimeout(this.hintTimer)
     this.hintTimer = window.setTimeout(() => el.classList.remove('on'), 6500)

@@ -44,6 +44,7 @@ Open http://localhost:5173. `npm run build` type-checks the game and writes it t
 - Weather for each scene: breeze, rain, thunderstorm, fog, snow, blizzard, sandstorm and ash
 - Story, Knight and Legend difficulty; after two falls at the same point the game offers an easier one
 - Checkpoints and stage select, saved in the browser
+- On phones the game draws at most 60 times a second, stops drawing while paused, and turns graphics down when the phone gets warm. The pause menu has a 30 frames a second setting for the coolest play.
 - Sound generated in the browser: weather, footsteps by surface, fire, combat and music that follows the fight
 
 ## Code
@@ -57,7 +58,7 @@ Open http://localhost:5173. `npm run build` type-checks the game and writes it t
 | `world.ts`, `realms.ts`, `nature.ts` | Buildings, terrain, sky, grass, trees |
 | `weather.ts`, `fire.ts`, `audio.ts` | Weather, fire, sound |
 | `assets.ts`, `materials.ts`, `geo.ts`, `mirror.ts` | Scan loading, surfaces, geometry, wet reflections |
-| `view.ts`, `fx.ts` | Rendering, post-processing, particles |
+| `view.ts`, `pace.ts`, `fx.ts` | Rendering, frame rate and heat control, particles |
 
 ## Art credits
 
