@@ -14,7 +14,7 @@ android {
         minSdk 26
         targetSdk 35
         versionCode buildNumber
-        versionName "0.2.${buildNumber}"
+        versionName "0.3.${buildNumber}"
     }
 
     signingConfigs {
@@ -36,17 +36,21 @@ android {
         }
     }
 
+    androidResources {
+        noCompress 'bin'
+    }
+
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
 }
 
-def web = tasks.register('copyGame', Copy) {
-    from rootProject.file('../dist/index.html')
+def web = tasks.register('copyGame', Sync) {
+    from rootProject.file('../dist')
     into layout.projectDirectory.dir('src/main/assets')
     doFirst {
-        if (!rootProject.file('../dist/index.html').exists()) {
+        if (!rootProject.file('../dist/index.html').exists() || !rootProject.file('../dist/assets/props/props.bin').exists()) {
             throw new GradleException('Run npm run build first')
         }
     }

@@ -2,6 +2,7 @@ package com.sajeevur.lostknight;
 
 import android.app.Activity;
 import android.graphics.Color;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.Display;
@@ -10,17 +11,26 @@ import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.util.Collections;
 
 public class MainActivity extends Activity {
     private static final String BACK =
         "(function(){var q=function(s){return document.querySelector(s)};"
+            + "if(!q('#pick').hidden){q('#pick-back').click();return 'stay'}"
             + "if(!q('#menu').hidden){q('#resume').click();return 'stay'}"
             + "if(!q('#title').hidden||q('#hud').hidden)return 'exit';"
             + "var o={pointerId:99,pointerType:'touch',bubbles:true};"
             + "q('[data-act=pause]').dispatchEvent(new PointerEvent('pointerdown',o));"
             + "window.dispatchEvent(new PointerEvent('pointerup',o));return 'stay'})()";
+
+    private static final String HOST = "appassets.androidplatform.net";
 
     private WebView web;
 
@@ -41,9 +51,12 @@ public class MainActivity extends Activity {
         settings.setDomStorageEnabled(true);
         settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setTextZoom(100);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        web.setWebViewClient(new Files());
         web.addJavascriptInterface(new Screen(), "LostKnightScreen");
         setContentView(web);
-        web.loadUrl("file:///android_asset/index.html");
+        web.loadUrl("https://" + HOST + "/index.html");
     }
 
     @Override
@@ -81,6 +94,36 @@ public class MainActivity extends Activity {
     @SuppressWarnings("deprecation")
     private Display screen() {
         return getWindowManager().getDefaultDisplay();
+    }
+
+    private final class Files extends WebViewClient {
+        @Override
+        public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+            Uri uri = request.getUrl();
+            if (!HOST.equals(uri.getHost()) || uri.getPath() == null) return missing();
+            String path = uri.getPath().substring(1);
+            try {
+                return new WebResourceResponse(typeOf(path), path.endsWith(".html") ? "UTF-8" : null, getAssets().open(path));
+            } catch (IOException e) {
+                return missing();
+            }
+        }
+
+        @Override
+        public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+            return !HOST.equals(request.getUrl().getHost());
+        }
+
+        private WebResourceResponse missing() {
+            return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", Collections.emptyMap(), new ByteArrayInputStream(new byte[0]));
+        }
+
+        private String typeOf(String path) {
+            if (path.endsWith(".html")) return "text/html";
+            if (path.endsWith(".webp")) return "image/webp";
+            if (path.endsWith(".jpg")) return "image/jpeg";
+            return "application/octet-stream";
+        }
     }
 
     private final class Screen {
