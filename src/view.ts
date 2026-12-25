@@ -10,10 +10,10 @@ import type { World } from './world'
 
 export type Tier = 'low' | 'medium' | 'high'
 
-export const TIERS: Record<Tier, { ratio: number; shadow: number; grass: number; density: number; post: boolean; ao: boolean; rays: number; samples: number }> = {
-  low: { ratio: 1, shadow: 1024, grass: 2500, density: 0.3, post: false, ao: false, rays: 0, samples: 0 },
-  medium: { ratio: 1.5, shadow: 1024, grass: 6500, density: 0.6, post: true, ao: false, rays: 14, samples: 2 },
-  high: { ratio: 2, shadow: 2048, grass: 16000, density: 1, post: true, ao: true, rays: 32, samples: 4 },
+export const TIERS: Record<Tier, { ratio: number; shadow: number; grass: number; density: number; post: boolean; ao: boolean; rays: number; samples: number; flame: number }> = {
+  low: { ratio: 1, shadow: 1024, grass: 1700, density: 0.3, post: false, ao: false, rays: 0, samples: 0, flame: 8 },
+  medium: { ratio: 1.5, shadow: 1024, grass: 5200, density: 0.6, post: true, ao: false, rays: 14, samples: 2, flame: 12 },
+  high: { ratio: 2, shadow: 2048, grass: 11000, density: 1, post: true, ao: true, rays: 32, samples: 4, flame: 22 },
 }
 
 const GRADE = {
@@ -46,8 +46,8 @@ const GRADE = {
       #if RAYS > 0
       if (sun.z > 0.0) {
         vec2 stepv = (sun.xy - vUv) / float(RAYS) * 0.85; vec2 p = vUv + stepv * h(vUv + fract(time)); float w = 1.0; float acc = 0.0;
-        for (int i = 0; i < RAYS; i++) { vec3 s = texture2D(tDiffuse, clamp(p, 0.001, 0.999)).rgb; acc += smoothstep(0.9, 2.6, dot(s, vec3(0.333))) * w; w *= 0.95; p += stepv; }
-        c += sunColor * acc / float(RAYS) * sun.z * 0.42;
+        for (int i = 0; i < RAYS; i++) { vec3 s = texture2D(tDiffuse, clamp(p, 0.001, 0.999)).rgb; acc += smoothstep(1.3, 5.0, dot(s, vec3(0.333))) * w; w *= 0.95; p += stepv; }
+        c += sunColor * acc / float(RAYS) * sun.z * 0.2;
       }
       #endif
       float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
@@ -168,6 +168,8 @@ export class View {
     this.fill.groundColor.setHex(m.ground)
     this.fill.intensity = m.ambient * 0.9
     this.scene.fog = new THREE.FogExp2(m.fogColor, m.fog)
+    AIR.haze.value.setHex(m.fogColor)
+    AIR.murk.value = m.fog
     this.renderer.toneMappingExposure = m.exposure
     const sky = new THREE.Scene()
     const parent = world.skyDome.parent!
@@ -186,8 +188,10 @@ export class View {
     this.sun.intensity = m.sunPower * sun
     f.density = m.fog * fog
     f.color.setHex(m.fogColor).lerp(this.grey, (1 - sun) * 0.75).multiplyScalar(1 - cloud * 0.18 * (1 - sun)).lerp(this.white, flash * 0.35 + snow * 0.12)
-    this.fill.intensity = m.ambient * (0.55 + sun * 0.35 + snow * 0.25) + flash * 1.6
-    this.scene.environmentIntensity = m.ambient * (0.42 + sun * 0.58) + flash * 0.7
+    AIR.haze.value.copy(f.color)
+    AIR.murk.value = f.density
+    this.fill.intensity = m.ambient * (0.66 + sun * 0.24 + snow * 0.25) + flash * 1.6
+    this.scene.environmentIntensity = m.ambient * (0.56 + sun * 0.44) + flash * 0.7
     this.glare = sun
     this.lens = AIR.wet.value * Math.min(1, this.rain)
   }

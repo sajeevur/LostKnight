@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>The Lost Knight – War Across Time</title>
-<meta name="claude:search" content="A third-person 3D action-adventure game played in the browser. The player guides a medieval knight through three levels across time, fighting with sword and shield, slowing and freezing time, and choosing whether a castle falls. Realistic stormy medieval scenes, a boss fight and four endings. Touch, or keyboard and mouse.">
+<meta name="claude:search" content="A third-person 3D action-adventure game played in the browser. A medieval knight crosses twelve stages in five worlds: a medieval kingdom, an ancient temple city, a frozen empire, a future city and a final battlefield. Sword and shield combat, slowing, freezing and rewinding time, puzzles, rescues, allies, five bosses, changing weather, three difficulty levels and four endings. Touch, or keyboard and mouse.">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#0b0d10">
 <style>/*STYLE*/</style>
@@ -18,7 +18,8 @@
     <div class="bar stamina" role="meter" aria-label="Stamina"><i></i></div>
     <div class="bar time" role="meter" aria-label="Time energy"><i></i></div>
   </div>
-  <p id="objective"></p>
+  <div id="goal"><p id="objective"></p><p id="progress"></p></div>
+  <div id="meter" hidden><span></span><div class="bar"><i></i></div></div>
   <div id="boss" hidden><span>The Time Warden</span><div class="bar health"><i></i></div></div>
   <div id="bars"></div>
   <div id="reticle" hidden></div>
@@ -33,6 +34,7 @@
     <button data-act="block" aria-label="Block"><svg viewBox="0 0 24 24"><path d="M12 3l8 2.5V11c0 5-3.4 8.5-8 10-4.6-1.5-8-5-8-10V5.5zM12 7v9M8.5 10.5h7"/></svg></button>
     <button data-act="slow" class="power" aria-label="Slow time"><svg viewBox="0 0 24 24"><path d="M6 3h12M6 21h12M7 3c0 5 5 6 5 9s-5 4-5 9M17 3c0 5-5 6-5 9s5 4 5 9M10 18h4"/></svg></button>
     <button data-act="freeze" class="power" aria-label="Freeze time"><svg viewBox="0 0 24 24"><path d="M12 2v20M3.3 7l17.4 10M20.7 7 3.3 17M12 6l-2.5-2M12 6l2.5-2M12 18l-2.5 2M12 18l2.5 2"/></svg></button>
+    <button data-act="rewind" class="power" aria-label="Rewind"><svg viewBox="0 0 24 24"><path d="M4 4v5h5M4.5 9A8.5 8.5 0 1 1 3.5 13M12 13a2.5 2.5 0 1 1 2.5 2.5A4.5 4.5 0 1 1 16.5 9"/></svg></button>
     <button data-act="lock" aria-label="Lock on"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></svg></button>
     <button data-act="pause" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M9 5v14M15 5v14"/></svg></button>
     <button data-act="interact" id="use" hidden></button>
@@ -44,7 +46,7 @@
 
 <section id="talk" hidden><div><h3></h3><p></p><button>Continue</button></div></section>
 <section id="choice" class="sheet" hidden><div><h2></h2><p></p><div class="options"></div></div></section>
-<section id="fallen" class="sheet" hidden><div><h2>Time runs out</h2><p>The hour folds back on itself. You can stand up again from the last moment that held.</p><button class="main">Try again</button></div></section>
+<section id="fallen" class="sheet" hidden><div><h2>Time runs out</h2><p>The hour folds back on itself. You can stand up again from the last moment that held.</p><nav><button class="main">Try again</button><button hidden></button></nav></div></section>
 
 <section id="title" hidden>
   <div>
@@ -53,6 +55,7 @@
     <nav>
       <button id="continue" class="main" hidden>Continue</button>
       <button id="begin" class="main">Begin</button>
+      <button id="stages" hidden>Choose a stage</button>
       <button id="options">Settings</button>
     </nav>
     <small id="found"></small>
@@ -67,15 +70,17 @@
     <label for="sense">Camera speed <input id="sense" type="range" min="0.4" max="2" step="0.1"></label>
     <label for="graphics">Graphics <select id="graphics"><option value="auto">Automatic</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
     <div id="rate" role="status" hidden><p></p><div><button id="rate-yes" class="main"></button><button id="rate-no"></button></div></div>
-    <label for="gentle">Gentle enemies <input id="gentle" type="checkbox"></label>
+    <label for="difficulty">Difficulty <select id="difficulty"><option value="story">Story</option><option value="knight">Knight</option><option value="legend">Legend</option></select></label>
     <label for="flashes">Soften lightning and shaking <input id="flashes" type="checkbox"></label>
     <dl id="keys">
       <dt>Move</dt><dd>W A S D</dd><dt>Sprint</dt><dd>Shift</dd><dt>Attack</dt><dd>Left click or J</dd><dt>Heavy attack</dt><dd>R or K</dd>
-      <dt>Block</dt><dd>Right click or L</dd><dt>Dodge</dt><dd>Space</dd><dt>Slow time</dt><dd>Q</dd><dt>Freeze time</dt><dd>E</dd><dt>Lock on</dt><dd>Tab</dd><dt>Use</dt><dd>F</dd>
+      <dt>Block</dt><dd>Right click or L</dd><dt>Dodge</dt><dd>Space</dd><dt>Slow time</dt><dd>Q</dd><dt>Freeze time</dt><dd>E</dd><dt>Rewind</dt><dd>Z</dd><dt>Lock on</dt><dd>Tab</dd><dt>Use</dt><dd>F</dd>
     </dl>
     <nav><button id="resume" class="main">Resume</button><button id="restart">Restart from checkpoint</button><button id="quit">Quit to title</button></nav>
   </div>
 </section>
+
+<section id="pick" class="sheet" hidden><div><h2>Choose a stage</h2><div class="options"></div><nav><button id="pick-back">Back</button></nav></div></section>
 
 <section id="ending" class="sheet" hidden><div><h2></h2><div class="text"></div><button class="main">Return to title</button></div></section>
 

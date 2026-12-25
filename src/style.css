@@ -26,16 +26,23 @@ button { cursor: pointer; touch-action: manipulation; }
 #stage { touch-action: none; }
 
 #hud { position: absolute; inset: 0; pointer-events: none; }
-#vitals { position: absolute; left: calc(16px + var(--l)); top: calc(16px + var(--t)); width: min(300px, 46vw); display: grid; gap: 5px; }
+#vitals { position: absolute; left: calc(16px + var(--l)); top: calc(16px + var(--t)); width: min(360px, 52vw); display: grid; gap: 5px; }
 .bar { height: 7px; background: #08090bb0; box-shadow: 0 0 0 1px #00000070; overflow: hidden; }
 .bar i { display: block; height: 100%; width: 100%; transform-origin: left; background: var(--dim); }
-.bar.health { height: 12px; }
+.bar.health { height: 12px; width: calc(66.7% * var(--size, 1)); }
+#boss .bar.health { width: 100%; }
 .bar.health i { background: var(--blood); }
-.bar.stamina { width: 82%; }
+.bar.stamina { width: calc(55% * var(--size, 1)); }
 .bar.stamina i { background: var(--straw); }
-.bar.time { width: 82%; }
+.bar.time { width: 55%; }
+#loading .bar.time { width: min(300px, 70vw); }
 .bar.time i { background: var(--hour); }
-#objective { position: absolute; left: calc(16px + var(--l)); top: calc(66px + var(--t)); max-width: min(320px, 60vw); font-size: 18px; line-height: 1.2; text-shadow: 0 1px 3px #000, 0 0 12px #000a; }
+#goal { position: absolute; left: calc(16px + var(--l)); top: calc(66px + var(--t)); max-width: min(320px, 60vw); font-size: 18px; line-height: 1.2; text-shadow: 0 1px 3px #000, 0 0 12px #000a; }
+#progress { margin-top: 3px; color: var(--straw); }
+#meter { position: absolute; left: 50%; top: calc(18px + var(--t)); transform: translateX(-50%); width: min(240px, 34vw); text-align: center; font-size: 17px; line-height: 1.2; text-shadow: 0 1px 3px #000; }
+#meter .bar { height: 9px; margin-top: 4px; }
+#meter i { background: #ff9d4a; }
+#meter.low i { background: #7fd0ff; }
 #boss { position: absolute; left: 50%; bottom: calc(34px + var(--b)); transform: translateX(-50%); width: min(520px, 62vw); text-align: center; }
 #boss span { font: 500 25px/1.3 'Grenze Gotisch', serif; text-shadow: 0 1px 4px #000; }
 #bars i { position: absolute; width: 58px; height: 5px; margin: -2px 0 0 -29px; background: #08090bb0; }
@@ -64,6 +71,7 @@ button { cursor: pointer; touch-action: manipulation; }
 #pad [data-act=block] { right: calc(36px + var(--r)); bottom: calc(124px + var(--b)); }
 #pad [data-act=slow] { right: calc(36px + var(--r)); bottom: calc(192px + var(--b)); }
 #pad [data-act=freeze] { right: calc(102px + var(--r)); bottom: calc(160px + var(--b)); }
+#pad [data-act=rewind] { right: calc(166px + var(--r)); bottom: calc(128px + var(--b)); }
 #pad [data-act=lock] { right: calc(180px + var(--r)); bottom: calc(66px + var(--b)); width: 48px; height: 48px; }
 #pad [data-act=pause] { right: calc(14px + var(--r)); top: calc(12px + var(--t)); width: 46px; height: 46px; box-shadow: none; }
 #pad .power { color: var(--hour); box-shadow: inset 0 0 0 1.5px var(--hour); }
@@ -73,8 +81,8 @@ button { cursor: pointer; touch-action: manipulation; }
 #pad #use, #use { display: block; width: max-content !important; max-width: 62vw; height: 50px !important; padding: 0 22px !important; border-radius: 0 !important; transform: translateX(-50%); background: var(--ink) !important; color: var(--night); font-size: 19px; }
 .keys #pad { display: block; }
 .keys #pad button:not(#use) { display: none; }
-@media (orientation: portrait) { .touch #use { bottom: calc(272px + var(--b)) !important; } .touch #boss { bottom: auto; top: calc(116px + var(--t)); width: 88vw; } }
-@media (orientation: landscape) and (max-height: 480px) { #hint { top: auto; bottom: calc(16px + var(--b)); max-width: 42vw; font-size: 16px; } .touch #boss { bottom: calc(14px + var(--b)); width: 40vw; } #objective { font-size: 16px; } }
+@media (orientation: portrait) { #meter { left: calc(16px + var(--l)); top: calc(118px + var(--t)); transform: none; width: 52vw; text-align: left; } #hint { top: calc(186px + var(--t)); } .touch #use { bottom: calc(272px + var(--b)) !important; } .touch #boss { bottom: auto; top: calc(116px + var(--t)); width: 88vw; } }
+@media (orientation: landscape) and (max-height: 480px) { #hint { top: auto; bottom: calc(66px + var(--b)); max-width: 42vw; font-size: 16px; } .touch #boss { bottom: calc(14px + var(--b)); width: 40vw; } #goal { font-size: 16px; } }
 
 #card { position: absolute; inset: 0; display: grid; place-content: center; gap: 10px; text-align: center; padding: 24px; opacity: 0; pointer-events: none; transition: opacity .9s; text-shadow: 0 2px 14px #000, 0 0 40px #000; }
 #card.on { opacity: 1; }
@@ -82,6 +90,7 @@ button { cursor: pointer; touch-action: manipulation; }
 #card p { font-size: 21px; }
 #fade { position: absolute; inset: 0; background: #eafffb; opacity: 0; pointer-events: none; transition: opacity .5s; }
 #fade.on { opacity: 1; }
+#fade.dark { background: var(--night); }
 
 #talk { position: absolute; inset: 0; display: flex; align-items: flex-end; justify-content: center; padding: 16px calc(16px + var(--r)) calc(18px + var(--b)) calc(16px + var(--l)); background: linear-gradient(#0000 40%, #0b0d10d0); cursor: pointer; }
 #talk > div { width: min(720px, 100%); padding: 20px 24px 18px; background: #0b0d10e6; }
@@ -126,7 +135,7 @@ select { min-height: 42px; padding: 4px 12px; border: 0; background: #2a2c30; fo
   #title nav { width: 100%; }
   #title p { margin: 10px 0 22px; }
 }
-@media (orientation: landscape) and (max-height: 480px) { #title h1 { font-size: 62px; } #title p { margin: 8px 0 14px; } #title button { min-height: 44px; } }
+@media (orientation: landscape) and (max-height: 480px) { #title h1 { font-size: 58px; } #title p { margin: 6px 0 14px; } #title nav { grid-template-columns: 1fr 1fr; width: min(430px, 62vw); } #title button { min-height: 44px; } #title small { margin-top: 10px; } .sheet h2 { font-size: 34px; margin-bottom: 6px; } .sheet label { min-height: 40px; } .sheet nav { margin-top: 12px; } }
 
 #loading { position: absolute; inset: 0; display: grid; place-content: center; background: var(--night); transition: opacity .8s; }
 #loading.gone { opacity: 0; pointer-events: none; }

@@ -2,7 +2,8 @@ import './style.css'
 import { Audio } from './audio'
 import { Game } from './game'
 import { Input } from './input'
-import { ENDINGS } from './levels'
+import { ENDINGS, LEVELS } from './levels'
+import { loadHeads, loadShapes, useDetail } from './assets'
 import { bakeSteps } from './materials'
 import { rateWarning, refreshRate } from './screen'
 import { loadSave, loadSettings, storeSettings } from './save'
@@ -13,19 +14,25 @@ declare const DEV: boolean
 
 const settings = loadSettings()
 const touch = matchMedia('(pointer: coarse)').matches
-const automatic = (): Tier => (touch ? 'medium' : 'high')
+const memory = (navigator as { deviceMemory?: number }).deviceMemory ?? 8
+const automatic = (): Tier => (touch ? (memory < 4 ? 'low' : 'medium') : 'high')
 const tier = (): Tier => (settings.graphics === 'auto' ? automatic() : settings.graphics)
+
+const detail = () => ({ low: 0, medium: 1, high: 2 } as const)[tier()]
 
 const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()))
 
 async function start(): Promise<void> {
   const bar = $('#loading i')
   const steps = bakeSteps()
+  useDetail(detail())
+  const heads = Promise.all([loadHeads(), loadShapes()])
   for (let i = 0; i < steps.length; i++) {
     steps[i]()
     bar.style.transform = `scaleX(${((i + 1) / (steps.length + 2)).toFixed(3)})`
     await frame()
   }
+  await heads
 
   const view = new View($<HTMLCanvasElement>('#view'), tier())
   const input = new Input($('#stage'), $('#stick'), $('#pad'))
@@ -44,17 +51,21 @@ async function start(): Promise<void> {
   const rateBox = $('#rate')
   const graphics = $<HTMLSelectElement>('#graphics')
 
-  const showTitle = () => {
-    game.title()
+  const pick = $('#pick')
+
+  const showTitle = async () => {
+    pick.hidden = true
     input.enabled = false
     menu.hidden = true
     $('#ending').hidden = true
+    await game.title()
     title.hidden = false
     $('#continue').hidden = !game.save.started
     $('#begin').textContent = game.save.started ? 'Start again' : 'Begin'
     $('#begin').classList.toggle('main', !game.save.started)
     const n = game.save.endings.length
     $('#found').textContent = n ? `${n} of 4 endings found` : ''
+    $('#stages').hidden = game.save.reached < 1
   }
 
   const openMenu = (title_: boolean) => {
@@ -66,16 +77,18 @@ async function start(): Promise<void> {
     $<HTMLInputElement>('#music').value = String(settings.music)
     $<HTMLInputElement>('#sense').value = String(settings.sensitivity)
     $<HTMLSelectElement>('#graphics').value = settings.graphics
-    $<HTMLInputElement>('#gentle').checked = settings.gentle
+    $<HTMLSelectElement>('#difficulty').value = settings.difficulty
     $<HTMLInputElement>('#flashes').checked = settings.calmFlashes
     rateBox.hidden = true
     menu.hidden = false
+    if (title_) title.hidden = true
     if (!title_) game.setPaused(true)
     $('#resume').focus({ focusVisible: false } as FocusOptions)
   }
 
   const closeMenu = () => {
     menu.hidden = true
+    if (fromTitle) title.hidden = false
     if (!fromTitle) game.setPaused(false)
   }
 
@@ -83,8 +96,9 @@ async function start(): Promise<void> {
     const e = ENDINGS[id]
     const box = $('#ending')
     box.querySelector('h2')!.textContent = e.title
+    const freed = game.lastRescued ? [`You freed ${game.lastRescued} people along the way. Every one of them got to live in a year of their own.`] : []
     box.querySelector('.text')!.replaceChildren(
-      ...e.text.map((t) => {
+      ...e.text.concat(freed).map((t) => {
         const p = document.createElement('p')
         p.textContent = t
         return p
@@ -98,16 +112,38 @@ async function start(): Promise<void> {
     $('#fade').classList.remove('on')
   }
 
-  const go = (fresh: boolean) => {
+  const go = (level: number | null) => {
     audio.unlock()
     title.hidden = true
-    game.begin(fresh, ended)
-    input.enabled = true
+    pick.hidden = true
     input.capture()
+    void game.begin(level, ended)
   }
 
-  $('#begin').onclick = () => go(true)
-  $('#continue').onclick = () => go(false)
+  $('#begin').onclick = () => go(0)
+  $('#continue').onclick = () => go(null)
+  $('#stages').onclick = () => {
+    audio.unlock()
+    const host = pick.querySelector('.options')!
+    host.replaceChildren(
+      ...LEVELS.map((l, i) => {
+        const b = document.createElement('button')
+        const name = document.createElement('b')
+        const open = i <= game.save.reached
+        name.textContent = open ? `${i + 1}. ${l.name}` : `${i + 1}. Not reached yet`
+        b.append(name, open ? l.when : 'Finish the stage before it')
+        b.disabled = !open
+        b.onclick = () => go(i)
+        return b
+      }),
+    )
+    title.hidden = true
+    pick.hidden = false
+  }
+  $('#pick-back').onclick = () => {
+    pick.hidden = true
+    title.hidden = false
+  }
   $('#options').onclick = () => {
     audio.unlock()
     openMenu(true)
@@ -116,14 +152,13 @@ async function start(): Promise<void> {
   $('#restart').onclick = () => {
     menu.hidden = true
     game.setPaused(false)
-    game.retry()
-    input.enabled = true
+    void game.retry()
   }
   $('#quit').onclick = () => {
     game.setPaused(false)
-    showTitle()
+    void showTitle()
   }
-  $('#ending button').onclick = showTitle
+  $('#ending button').onclick = () => void showTitle()
 
   $<HTMLInputElement>('#volume').oninput = (e) => {
     settings.volume = Number((e.target as HTMLInputElement).value)
@@ -143,6 +178,7 @@ async function start(): Promise<void> {
     settings.graphics = wanted
     graphics.value = wanted
     view.setTier(tier())
+    useDetail(detail())
     storeSettings(settings)
   }
 
@@ -178,13 +214,13 @@ async function start(): Promise<void> {
     const wanted = (e.target as HTMLSelectElement).value as typeof settings.graphics
     void changeGraphics(wanted)
   }
-  $<HTMLInputElement>('#gentle').onchange = (e) => {
-    settings.gentle = (e.target as HTMLInputElement).checked
+  $<HTMLSelectElement>('#difficulty').onchange = (e) => {
+    settings.difficulty = (e.target as HTMLSelectElement).value as typeof settings.difficulty
     storeSettings(settings)
   }
   $<HTMLInputElement>('#flashes').onchange = (e) => {
     settings.calmFlashes = (e.target as HTMLInputElement).checked
-    game.weather.calmFlashes = settings.calmFlashes
+    if (game.weather) game.weather.calmFlashes = settings.calmFlashes
     storeSettings(settings)
   }
 
@@ -203,11 +239,10 @@ async function start(): Promise<void> {
   })
   document.addEventListener('gesturestart', (e) => e.preventDefault())
 
-  showTitle()
   if (DEV) Object.assign(window, { game })
   bar.style.transform = 'scaleX(1)'
   await frame()
-  $('#loading').classList.add('gone')
+  await showTitle()
 
   let last = performance.now()
   const loop = (now: number) => {

@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
+import { shape, type Prop } from './assets'
 import type { Surface } from './materials'
 
 export type Vec = [number, number, number]
@@ -70,8 +71,9 @@ export class Builder {
   add(source: THREE.BufferGeometry, paint: Paint, o: PartOptions = {}, wrap = false): this {
     const hex = typeof paint === 'number' ? paint : paint.hex
     const mat = typeof paint === 'number' ? 'plain' : paint.mat
+    const mapped = !!source.userData.mapped
     const g = source.index ? source.toNonIndexed() : source.clone()
-    source.dispose()
+    if (!mapped) source.dispose()
     if (o.s) g.scale(...o.s)
     const p = g.getAttribute('position') as THREE.BufferAttribute
     if (o.noise) {
@@ -93,7 +95,14 @@ export class Builder {
       }
     }
     if (o.noise || o.shape) smoothNormals(g)
-    this.project(g, mat, wrap)
+    if (!mapped) this.project(g, mat, wrap)
+    if (mat === 'banner') {
+      g.computeBoundingBox()
+      const { min, max } = g.boundingBox!
+      const hang = new Float32Array(p.count)
+      for (let i = 0; i < p.count; i++) hang[i] = (max.y - p.getY(i)) / (max.y - min.y)
+      g.setAttribute('hang', new THREE.BufferAttribute(hang, 1))
+    }
     if (this.bind) this.skin(g, o)
     matrix.compose(pos.set(...(o.p ?? [0, 0, 0])), quat.setFromEuler(euler.set(...(o.r ?? [0, 0, 0]))), unit)
     g.applyMatrix4(matrix)
@@ -103,7 +112,7 @@ export class Builder {
     const shade = 1 + (this.rand() - 0.5) * 2 * (o.vary ?? 0.05)
     color.setHex(hex).multiplyScalar(shade)
     for (let i = 0; i < p.count; i++) {
-      const ground = this.grounded ? 0.55 + 0.45 * Math.min(1, Math.max(0, p.getY(i) / 0.9)) : 1
+      const ground = this.grounded && !mapped ? 0.55 + 0.45 * Math.min(1, Math.max(0, p.getY(i) / 0.9)) : 1
       colors[i * 3] = color.r * ground
       colors[i * 3 + 1] = color.g * ground
       colors[i * 3 + 2] = color.b * ground
@@ -194,7 +203,7 @@ export class Builder {
   box(paint: Paint, w: number, h: number, d: number, o: PartOptions = {}): this {
     const min = Math.min(w, h, d)
     if (o.noise) return this.add(new THREE.BoxGeometry(w, h, d, 3, 3, 3), paint, o)
-    const r = o.round ?? (min > 0.2 ? Math.min(0.07, min * 0.14) : 0)
+    const r = o.round ?? (typeof paint !== 'number' && paint.mat === 'glow' ? 0 : min > 0.2 ? Math.min(0.07, min * 0.14) : 0)
     return this.add(r ? (new RoundedBoxGeometry(w, h, d, 1, r) as THREE.BufferGeometry) : new THREE.BoxGeometry(w, h, d), paint, o)
   }
 
@@ -238,8 +247,23 @@ export class Builder {
     return this.add(new THREE.TorusGeometry(r, t, 7, o.seg ?? 26, o.arc ?? Math.PI * 2), paint, o)
   }
 
-  rock(paint: Paint, radius: number, o: PartOptions = {}): this {
-    return this.add(new THREE.IcosahedronGeometry(radius, radius > 0.25 ? 2 : 1), paint, { noise: radius * 0.8, vary: 0.12, ...o })
+  rock(paint: Paint, radius: number, o: PartOptions = {}, far = false): this {
+    const k = Math.floor(this.rand() * 6)
+    const [x, y, z] = o.s ?? [1, 1, 1]
+    const turn: Vec = o.r ?? [(this.rand() - 0.5) * 0.7, this.rand() * 6.28, (this.rand() - 0.5) * 0.7]
+    return this.add(shape(`${far ? 'far' : 'rock'}${k}`), { hex: typeof paint === 'number' ? paint : paint.hex, mat: 'rocks' }, { vary: 0.12, ...o, r: turn, s: [x * radius, y * radius, z * radius] })
+  }
+
+  model(name: Prop, o: PartOptions = {}, hex = 0xffffff, part: string = name): this {
+    return this.add(shape(part), { hex, mat: name }, { vary: 0.06, ...o })
+  }
+
+  panel(name: Prop, w: number, h: number, o: PartOptions = {}, flip = false): this {
+    const g = new THREE.PlaneGeometry(w, h)
+    g.userData.mapped = true
+    const uv = g.getAttribute('uv')
+    if (flip) for (let i = 0; i < uv.count; i++) uv.setX(i, 1 - uv.getX(i))
+    return this.add(g, { hex: 0xffffff, mat: name }, { vary: 0.04, ...o })
   }
 
   prism(paint: Paint, w: number, h: number, d: number, o: PartOptions = {}): this {
@@ -247,6 +271,19 @@ export class Builder {
     const g = new THREE.ExtrudeGeometry(shape, { depth: d, bevelEnabled: false })
     g.translate(0, 0, -d / 2)
     return this.add(g, paint, o)
+  }
+
+  banner(hex: number, w: number, h: number, o: PartOptions = {}): this {
+    const g = new THREE.PlaneGeometry(w, h, 8, 14)
+    const p = g.getAttribute('position') as THREE.BufferAttribute
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i)
+      const y = p.getY(i)
+      if (y < -h * 0.499) p.setY(i, y + (Math.abs(x) / w) * h * 0.16)
+      p.setZ(i, Math.sin((x / w) * 14) * 0.035)
+    }
+    g.computeVertexNormals()
+    return this.add(g, { hex, mat: 'banner' }, o)
   }
 
   build(): Map<Surface, THREE.BufferGeometry> {

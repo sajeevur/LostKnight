@@ -1,23 +1,37 @@
 import * as THREE from 'three'
-import type { Audio } from './audio'
-import { Foe, Soldier, Warden, type FoeKind } from './foes'
-import { Fx } from './fx'
+import type { Audio, Place } from './audio'
+import { Ally } from './ally'
+import { Boss, Foe, Soldier, type BossKind, type FoeKind, type ShotKind } from './foes'
+import { Fx, Telegraph } from './fx'
 import { angleDelta, Builder, clamp, damp } from './geo'
 import type { Input } from './input'
 import { LEVELS } from './levels'
 import { surface } from './materials'
 import { Player } from './player'
-import { Rig, type Look } from './rig'
-import { freshSave, storeSave, type Save, type Settings } from './save'
+import { CHEER, Rig, type Look } from './rig'
+import { freshSave, storeSave, storeSettings, type Boon, type Save, type Settings } from './save'
 import type { Hud, Hint } from './ui'
 import { TIERS, type View } from './view'
 import { Weather } from './weather'
-import { World } from './world'
+import { prepareWorld, World, type Box, type Era } from './world'
 
-interface Shot { mesh: THREE.Object3D; vel: THREE.Vector3; damage: number; life: number; kind: 'arrow' | 'hand'; owner: Foe }
+interface Shot { mesh: THREE.Object3D; vel: THREE.Vector3; damage: number; life: number; kind: ShotKind; owner: Foe }
 interface Wave { x: number; z: number; r: number; hit: boolean; mesh: THREE.Mesh }
 interface Pickup { mesh: THREE.Object3D; kind: 'crystal' | 'heart'; age: number }
-interface Person { rig: Rig; x: number; z: number; yaw: number }
+interface Person { rig: Rig; x: number; z: number; yaw: number; freed?: number }
+interface Prompt { x: number; z: number; label: string; use: () => void; when: () => boolean }
+interface Eruption { x: number; z: number; r: number; wait: number; total: number; damage: number; color: number; mark: Telegraph }
+
+const BOONS: Record<Boon, [string, string]> = {
+  health: ['Heart of oak', 'Twenty more health.'],
+  blade: ['Keener edge', 'Your blows strike twelve percent harder.'],
+  hours: ['Borrowed hours', 'Time powers cost less energy.'],
+  breath: ['Second wind', 'Twenty more stamina.'],
+  ward: ['Steady shield', 'Well-timed blocks are easier and restore health.'],
+  crystal: ['Crystal sense', 'Crystals and kills restore more energy.'],
+}
+
+const PLACES: Record<Era, Place> = { past: 'village', future: 'ruin', final: 'arena', ancient: 'desert', temple: 'desert', frozen: 'ice', palace: 'ice', city: 'city', spire: 'city', field: 'field' }
 
 export class Game {
   readonly fx: Fx
@@ -25,7 +39,8 @@ export class Game {
   weather!: Weather
   player!: Player
   foes: Foe[] = []
-  mode: 'title' | 'play' | 'over' = 'title'
+  allies: Ally[] = []
+  mode: 'load' | 'title' | 'play' | 'over' = 'load'
   controllable = false
   camYaw = Math.PI
   camPitch = 0.2
@@ -33,48 +48,81 @@ export class Game {
   freeze = 0
   sting = 0
   powers = false
+  rewinds = false
+  tasks: ((dt: number) => void)[] = []
   locked: Foe | null = null
   marker: { x: number; z: number } | null = null
   paused = false
   modal = false
+  lastRescued = 0
   private shots: Shot[] = []
   private waves: Wave[] = []
   private pickups: Pickup[] = []
   private people: Person[] = []
   private props: THREE.Object3D[] = []
   private waiters: { cond: () => boolean; done: () => void }[] = []
-  private prompt: { x: number; z: number; label: string; done: boolean } | null = null
+  private prompts: Prompt[] = []
+  private eruptions: Eruption[] = []
+  private hintedStage = -1
+  private falls = 0
+  private fellAt = ''
   private hitstop = 0
+  private guide: [number, number] = [0, 0]
+  private guideIn = 0
   private run = 0
   private clock = 0
   private distance = 5
   private cine: { from: THREE.Vector3; look: THREE.Vector3 } | null = null
   private hinted = new Set<Hint>()
   private camAt = new THREE.Vector3()
+  private spare = new THREE.Vector3()
   private ended: (id: string) => void = () => {}
 
   constructor(readonly view: View, readonly input: Input, readonly audio: Audio, readonly hud: Hud, public save: Save, readonly settings: Settings) {
     this.fx = new Fx(view.scene)
   }
 
-  title(): void {
+  get toughness(): number {
+    return { story: 0.72, knight: 1, legend: 1.18 }[this.settings.difficulty] * (1 + (this.mode === 'title' ? 0 : this.save.level) * 0.045)
+  }
+
+  get fierceness(): number {
+    return { story: 0.5, knight: 1, legend: 1.2 }[this.settings.difficulty] * (1 + this.save.level * 0.03)
+  }
+
+  get patience(): number {
+    return { story: 1.5, knight: Math.max(0.72, 1 - this.save.level * 0.025), legend: Math.max(0.62, 0.82 - this.save.level * 0.02) }[this.settings.difficulty]
+  }
+
+  async title(): Promise<void> {
     this.clear()
-    this.mode = 'title'
+    this.mode = 'load'
+    const run = this.run
+    this.hud.play(false)
+    this.hud.loading(true)
+    await prepareWorld('past')
+    if (run !== this.run) return
     this.build(0, 'stood')
+    this.mode = 'title'
     this.weather.play(['breeze', 'clear'], true)
     this.player.place(1.2, 33, 0.35)
     this.audio.mood = 'quiet'
     this.audio.place = 'village'
-    this.hud.play(false)
+    this.hud.loading(false)
   }
 
-  begin(fresh: boolean, ended: (id: string) => void): void {
+  begin(level: number | null, ended: (id: string) => void): Promise<void> {
     this.ended = ended
-    if (fresh) this.save = freshSave(this.save.endings)
+    if (level === 0) this.save = { ...freshSave(this.save.endings), reached: this.save.reached }
+    if (level !== null) {
+      this.save.level = level
+      this.save.phase = 0
+      const all = Object.keys(BOONS) as Boon[]
+      while (this.save.boons.length < level) this.save.boons.push(all[this.save.boons.length % all.length])
+    }
     this.save.started = true
     storeSave(this.save)
-    this.powers = this.save.level > 0 || this.save.phase > 2
-    this.enter(this.save.level, this.save.phase)
+    return this.enter(this.save.level, this.save.phase)
   }
 
   private build(level: number, castle: Save['castle']): void {
@@ -83,29 +131,32 @@ export class Game {
     this.weather?.dispose()
     this.player?.dispose()
     const tier = TIERS[this.view.tier]
-    this.world = new World(era, castle, tier.grass)
+    this.world = new World(era, castle, tier.grass, tier.flame)
     this.view.scene.add(this.world.group)
     this.view.dressFor(this.world)
     this.weather = new Weather(this.world, this.view, this.audio, tier.density)
     this.weather.calmFlashes = this.settings.calmFlashes
     this.view.scene.add(this.weather.group)
     this.player = new Player(this, this.save.gear)
-    this.audio.place = era === 'past' ? 'village' : era === 'future' ? 'ruin' : 'arena'
+    this.audio.place = PLACES[era]
     this.audio.fires = this.world.braziers
     this.audio.portal = null
-    this.audio.setRoom(era === 'final' ? 0.5 : era === 'future' ? 0.34 : 0.2)
+    this.audio.setRoom({ past: 0.2, future: 0.34, final: 0.5, ancient: 0.24, temple: 0.46, frozen: 0.3, palace: 0.55, city: 0.38, spire: 0.5, field: 0.26 }[era])
   }
 
-  async fade(on: boolean): Promise<void> {
+  async fade(on: boolean, dark = false): Promise<void> {
     const run = this.run
-    await this.hud.fade(on)
+    await this.hud.fade(on, dark)
     if (run !== this.run) await new Promise(() => {})
   }
 
   private clear(): void {
     this.run++
     this.waiters = []
-    this.prompt = null
+    this.prompts = []
+    this.tasks = []
+    this.eruptions.forEach((e) => e.mark.remove())
+    this.eruptions = []
     this.marker = null
     this.locked = null
     this.cine = null
@@ -115,6 +166,8 @@ export class Game {
     this.waves.forEach((w) => w.mesh.removeFromParent())
     this.pickups.forEach((p) => p.mesh.removeFromParent())
     this.people.forEach((p) => p.rig.dispose())
+    this.allies.forEach((a) => a.dispose())
+    this.allies = []
     this.props.forEach((p) => p.removeFromParent())
     this.foes = []
     this.shots = []
@@ -124,30 +177,44 @@ export class Game {
     this.props = []
     this.hud.boss(null)
     this.hud.prompt(null)
+    this.hud.meter(null)
+    this.hud.progress('')
     this.hud.closeModal()
     this.modal = false
   }
 
-  enter(level: number, phase: number): void {
+  async enter(level: number, phase: number): Promise<void> {
     this.clear()
-    this.mode = 'play'
-    this.save.level = level
-    this.save.phase = phase
-    storeSave(this.save)
-    this.build(level, level === 0 && phase < 5 ? 'stood' : this.save.castle)
     const L = LEVELS[level]
+    this.mode = 'load'
+    this.controllable = false
+    this.save.level = level
+    this.save.phase = Math.min(phase, L.phases.length - 1)
+    this.save.reached = Math.max(this.save.reached, level)
+    storeSave(this.save)
+    this.powers = level > 0 || phase > 2
+    this.rewinds = level > 3
+    const run = this.run
+    this.hud.loading(true, L.name)
+    await Promise.all([prepareWorld(L.era), new Promise((r) => setTimeout(r, 350))])
+    if (run !== this.run) return
+    const start = L.phases[this.save.phase]
+    this.build(level, level === 0 || (level === 1 && this.save.phase < 4) ? 'stood' : this.save.castle)
+    this.mode = 'play'
     L.dress?.(this)
-    const [x, z, yaw] = L.phases[phase].at
+    const [x, z, yaw] = start.at
     this.player.place(x, z, yaw)
     this.player.revive()
     this.camYaw = yaw
     this.camPitch = 0.16
-    this.weather.play(L.phases[phase].sky, true)
+    this.weather.play(start.sky, true)
     this.hud.play(true)
+    this.hud.loading(false)
     this.controllable = true
     this.resumeInput()
-    if (phase === 0) this.hud.card(L.name, L.when)
-    void this.runFrom(phase)
+    if (this.save.phase === 0 && this.hintedStage !== level) this.hud.card(L.name, `Stage ${level + 1} of ${LEVELS.length}. ${L.when}`)
+    this.hintedStage = level
+    void this.runFrom(this.save.phase)
   }
 
   private async runFrom(first: number): Promise<void> {
@@ -159,25 +226,45 @@ export class Game {
       storeSave(this.save)
       if (i !== first) {
         this.weather.play(ph.sky)
-        this.player.heal(35)
+        this.player.heal(30)
       }
       this.hud.objective(ph.objective)
+      this.hud.progress('')
       await ph.run(this)
+      this.tasks = []
       this.marker = null
+      this.hud.meter(null)
     }
-    if (level + 1 < LEVELS.length) this.enter(level + 1, 0)
+    if (level + 1 >= LEVELS.length) return
+    this.save.reached = Math.max(this.save.reached, level + 1)
+    storeSave(this.save)
+    await this.reward(level)
+    await this.enter(level + 1, 0)
   }
 
-  retry(): void {
-    this.enter(this.save.level, this.save.phase)
+  private async reward(level: number): Promise<void> {
+    if (this.save.boons.length > level) return
+    const pool = (Object.keys(BOONS) as Boon[]).filter((b) => this.save.boons.filter((o) => o === b).length < 3)
+    const three: Boon[] = []
+    while (three.length < 3) three.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0])
+    this.audio.play('boon')
+    const pick = await this.choose('Stage complete', 'The crystals answer you. Choose one gift to carry onward.', three.map((b) => ({ id: b, label: BOONS[b][0], note: BOONS[b][1] })))
+    this.save.boons.push(pick as Boon)
+    storeSave(this.save)
+  }
+
+  retry(): Promise<void> {
+    return this.enter(this.save.level, this.save.phase)
   }
 
   finish(id: string): void {
     this.mode = 'over'
     this.controllable = false
     if (!this.save.endings.includes(id)) this.save.endings.push(id)
-    this.save = { ...freshSave(this.save.endings) }
+    const rescued = this.save.rescued
+    this.save = { ...freshSave(this.save.endings), reached: this.save.reached, castle: this.save.castle }
     storeSave(this.save)
+    this.lastRescued = rescued
     this.ended(id)
   }
 
@@ -196,18 +283,33 @@ export class Game {
     this.marker = null
   }
 
+  addPrompt(x: number, z: number, label: string, use: () => void, when: () => boolean = () => true): () => void {
+    const p: Prompt = { x, z, label, use, when }
+    this.prompts.push(p)
+    return () => {
+      this.prompts = this.prompts.filter((o) => o !== p)
+      this.hud.prompt(null)
+    }
+  }
+
   async interact(x: number, z: number, label: string): Promise<void> {
+    let done = false
     this.marker = { x, z }
-    const p = { x, z, label, done: false }
-    this.prompt = p
-    await this.until(() => p.done)
-    this.prompt = null
-    this.hud.prompt(null)
+    const remove = this.addPrompt(x, z, label, () => (done = true))
+    await this.until(() => done)
+    remove()
     this.marker = null
   }
 
+  private settle(x: number, z: number, r: number): THREE.Vector3 {
+    this.world.resolve(this.spare.set(x, 0, z), r)
+    this.world.resolve(this.spare, r)
+    return this.spare
+  }
+
   spawn(list: [FoeKind, number, number][], awake = false): void {
-    for (const [kind, x, z] of list) {
+    for (const [kind, ax, az] of list) {
+      const { x, z } = this.settle(ax, az, 0.75)
       const f = new Soldier(this, kind).place(x, z, Math.atan2(this.player.pos.x - x, this.player.pos.z - z))
       f.awake = awake
       this.foes.push(f)
@@ -221,13 +323,18 @@ export class Game {
     await this.wait(0.7)
   }
 
-  summonBoss(hp = 1): Warden {
-    const b = new Warden(this)
+  summonBoss(kind: BossKind, x: number, z: number, hp = 1): Boss {
+    const b = new Boss(this, kind)
     b.hp = b.maxHp * hp
-    this.foes.push(b.place(0, -9, 0))
-    this.audio.play('bossRoar', 0, -9)
-    this.weather.strike(0.1)
+    b.home.set(this.world.arena ? 0 : x, 0, this.world.arena ? 0 : z + 6)
+    this.foes.push(b.place(x, z, Math.atan2(this.player.pos.x - x, this.player.pos.z - z)))
+    this.audio.play('bossRoar', x, z)
+    this.fx.emit(x, 1.5, z, 70, b.spec.color, { speed: 6, size: 0.08, life: 1.2, spread: 2 })
     return b
+  }
+
+  erupt(x: number, z: number, r: number, wait: number, damage: number, color: number): void {
+    this.eruptions.push({ x, z, r, wait, total: wait, damage, color, mark: new Telegraph(this.view.scene, x, z, r, 0xff4a20) })
   }
 
   async say(lines: [string, string][]): Promise<void> {
@@ -264,13 +371,35 @@ export class Game {
     else if (!this.modal) this.resumeInput()
   }
 
-  person(look: Look, x: number, z: number, yaw: number): void {
+  release(rig: Rig): void {
+    const p = this.people.find((o) => o.rig === rig)
+    if (!p) return
+    this.world.rounds = this.world.rounds.filter((r) => r.x !== p.x || r.z !== p.z)
+    p.freed = 0
+  }
+
+  befriend(look: Look, x: number, z: number, power = 13): void {
+    this.world.resolve(this.spare.set(x, 0, z), 0.5)
+    this.allies.push(new Ally(this, look, this.spare.x, this.spare.z, power * (1 + this.save.level * 0.05), this.allies.length % 2 ? -1 : 1))
+    this.fx.emit(this.spare.x, 1, this.spare.z, 40, 0xffd9a0, { speed: 2.4, size: 0.05, life: 1, spread: 1.2, gravity: -0.6 })
+  }
+
+  partWays(): void {
+    this.allies.forEach((a) => a.dismiss())
+  }
+
+  person(look: Look, x: number, z: number, yaw: number): Rig {
     const rig = new Rig(look)
     rig.root.position.set(x, 0, z)
     rig.root.rotation.y = yaw
     rig.addTo(this.view.scene)
     this.people.push({ rig, x, z, yaw })
     this.world.rounds.push({ x, z, r: 0.4 })
+    return rig
+  }
+
+  addBox(b: Box): void {
+    this.world.boxes.push(b)
   }
 
   prop(fill: (b: Builder) => void, x: number, z: number, yaw = 0): THREE.Group {
@@ -284,6 +413,11 @@ export class Game {
     return g
   }
 
+  keep(o: THREE.Object3D): void {
+    this.view.scene.add(o)
+    this.props.push(o)
+  }
+
   openPortal(x: number, z: number): void {
     this.world.openPortal(x, z).target = 1
     this.audio.portal = { x, z, open: 1 }
@@ -292,7 +426,7 @@ export class Game {
 
   async collapseCastle(): Promise<void> {
     this.controllable = false
-    await this.fade(true)
+    await this.fade(true, true)
     this.player.place(0, 4, Math.PI)
     this.cine = { from: new THREE.Vector3(9, 4.5, 15), look: new THREE.Vector3(0, 5, -22) }
     await this.fade(false)
@@ -306,7 +440,7 @@ export class Game {
       return this.clock > end
     })
     await this.wait(1.4)
-    await this.fade(true)
+    await this.fade(true, true)
     this.cine = null
     this.camYaw = Math.PI
     await this.fade(false)
@@ -330,10 +464,19 @@ export class Game {
   shoot(x: number, y: number, z: number, yaw: number, speed: number, damage: number, kind: Shot['kind'], owner: Foe): void {
     const b = new Builder(2)
     if (kind === 'arrow') {
-      b.cyl({ hex: 0xb99a6b, mat: 'wood' }, 0.012, 0.012, 0.85, 6, { r: [Math.PI / 2, 0, 0] })
+      b.cyl({ hex: 0xb99a6b, mat: 'leather' }, 0.012, 0.012, 0.85, 6, { r: [Math.PI / 2, 0, 0] })
       b.cyl({ hex: 0xc8ccd4, mat: 'steel' }, 0.001, 0.03, 0.1, 6, { p: [0, 0, 0.46], r: [Math.PI / 2, 0, 0] })
       for (const r of [0, 2.1, 4.2]) b.box({ hex: 0x9a2a2a, mat: 'cloth' }, 0.004, 0.07, 0.15, { p: [Math.sin(r) * 0.03, Math.cos(r) * 0.03, -0.36], r: [0, 0, -r] })
       b.ball({ hex: 0xff7a3a, mat: 'glow' }, 0.028, { p: [0, 0, 0.4] }, 6)
+    } else if (kind === 'orb') {
+      b.ball({ hex: 0xffc648, mat: 'glow' }, 0.17, {}, 16)
+      b.torus({ hex: 0xe9b860, mat: 'brass' }, 0.27, 0.022, { seg: 28 }).torus({ hex: 0xe9b860, mat: 'brass' }, 0.27, 0.022, { r: [0, Math.PI / 2, 0], seg: 28 })
+    } else if (kind === 'bolt') {
+      b.cyl({ hex: 0xff4f9a, mat: 'glow' }, 0.03, 0.045, 0.7, 8, { r: [Math.PI / 2, 0, 0] })
+    } else if (kind === 'shard') {
+      b.cyl({ hex: 0xbfe8fc, mat: 'ice' }, 0.001, 0.075, 0.75, 6, { p: [0, 0, 0.2], r: [Math.PI / 2, 0, 0] })
+      b.cyl({ hex: 0xbfe8fc, mat: 'ice' }, 0.075, 0.001, 0.3, 6, { p: [0, 0, -0.32], r: [Math.PI / 2, 0, 0] })
+      b.ball({ hex: 0x6fd0ff, mat: 'glow' }, 0.035, { p: [0, 0, -0.4] }, 8)
     } else {
       b.cyl({ hex: 0xff8a3a, mat: 'glow' }, 0.001, 0.13, 1.1, 4, { r: [Math.PI / 2, 0, 0], s: [1, 1, 0.25] })
       b.torus({ hex: 0xf0b04a, mat: 'brass' }, 0.1, 0.03, { p: [0, 0, -0.5], seg: 14 })
@@ -342,19 +485,19 @@ export class Game {
     mesh.position.set(x, y, z)
     mesh.rotation.y = yaw
     this.view.scene.add(mesh)
-    this.shots.push({ mesh, vel: new THREE.Vector3(Math.sin(yaw) * speed, 0, Math.cos(yaw) * speed), damage, life: 3.2, kind, owner })
+    this.shots.push({ mesh, vel: new THREE.Vector3(Math.sin(yaw) * speed, 0, Math.cos(yaw) * speed), damage, life: kind === 'orb' ? 5.5 : 3.2, kind, owner })
   }
 
-  launchRing(x: number, z: number): void {
+  launchRing(x: number, z: number, hex: number): void {
     const mesh = new THREE.Mesh(
       new THREE.TorusGeometry(1, 0.035, 6, 90),
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 1.7, 0.6), transparent: true, opacity: 0.9, depthWrite: false }),
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(hex).multiplyScalar(5), transparent: true, opacity: 0.9, depthWrite: false }),
     )
     mesh.rotation.x = Math.PI / 2
     mesh.position.set(x, 0.55, z)
     this.view.scene.add(mesh)
     this.waves.push({ x, z, r: 0.8, hit: false, mesh })
-    this.audio.play('freeze', x, z)
+    this.audio.play('cast', x, z)
     this.hint('ring')
   }
 
@@ -373,7 +516,7 @@ export class Game {
   }
 
   token(f: Foe): boolean {
-    return this.foes.filter((o) => o !== f && o.alive && o instanceof Soldier && o.kind !== 'archer' && o.attacking).length < 2
+    return this.foes.filter((o) => o !== f && o.alive && o instanceof Soldier && o.melee && o.attacking).length < (this.settings.difficulty === 'legend' || (this.settings.difficulty === 'knight' && this.save.level > 4) ? 3 : 2)
   }
 
   aim(from: THREE.Vector3, yaw: number): number | null {
@@ -429,18 +572,22 @@ export class Game {
     this.drop(Math.random() < (low ? 0.6 : 0.22) ? 'heart' : 'crystal', f.pos.x, f.pos.z)
   }
 
-  onBossStage(stage: number): void {
+  onBossStage(b: Boss): void {
     this.audio.play('bossRoar')
-    this.weather.strike(0.1)
-    this.fx.ring(0, 0.2, 0, 0xff8040, 1, 26, 1.2)
-    this.gift('heart', [[-5, 5], [5, 5]])
-    if (stage === 2) {
-      this.hud.bark('The Time Warden', 'Every war I end begins again. Rise, my hours!')
-      this.spawn([['swordsman', -9, -6], ['swordsman', 9, -6]], true)
-    } else {
-      this.hud.bark('The Time Warden', 'Then feel how slowly a century falls.')
+    if (this.world.era !== 'palace' && this.world.era !== 'temple') this.weather.strike(0.1)
+    this.fx.ring(b.pos.x, 0.2, b.pos.z, b.spec.color, 1, 26, 1.2)
+    const near = (dx: number, dz: number): [number, number] => {
+      const p = new THREE.Vector3(b.home.x + dx, 0, b.home.z + dz)
+      this.world.resolve(p, 0.8)
+      return [p.x, p.z]
+    }
+    this.gift('heart', [near(-5, 5), near(5, 5)])
+    this.gift('crystal', [near(0, 7)])
+    const k = b.stage - 2
+    this.hud.bark(b.spec.name, b.spec.lines[k])
+    this.spawn(b.spec.help[k].map(([kind, x, z]): [FoeKind, number, number] => [kind, ...near(x, z)]), true)
+    if (b.stage === 3 && b.spec.curses) {
       this.player.curse = 6
-      this.spawn([['archer', 0, -17]], true)
       this.hint('curse')
     }
   }
@@ -451,7 +598,15 @@ export class Game {
     this.waiters = [{ cond: () => this.clock >= at, done: () => {
       this.input.enabled = false
       this.input.release()
-      this.hud.fallen(() => this.retry())
+      const here = `${this.save.level}.${this.save.phase}`
+      this.falls = this.fellAt === here ? this.falls + 1 : 1
+      this.fellAt = here
+      const gentler = this.falls > 1 && this.settings.difficulty !== 'story' ? () => {
+        this.settings.difficulty = this.settings.difficulty === 'legend' ? 'knight' : 'story'
+        storeSettings(this.settings)
+        void this.retry()
+      } : null
+      this.hud.fallen(() => void this.retry(), gentler, this.settings.difficulty === 'legend' ? 'Knight' : 'Story')
     } }]
   }
 
@@ -478,7 +633,7 @@ export class Game {
   step(real: number): void {
     const dt = Math.min(real, 0.05)
     this.input.update(dt)
-    if (this.paused) return
+    if (this.paused || this.mode === 'load' || !this.world) return
     const frozen = this.modal || this.mode !== 'play'
     let t = dt
     if (this.hitstop > 0) {
@@ -500,12 +655,28 @@ export class Game {
       if (this.mode === 'title') this.camYaw += dt * 0.04
       this.foes.forEach((f) => f.rig.shade(dt))
     }
-    this.people.forEach((p) => {
+    this.people = this.people.filter((p) => {
+      if (p.freed !== undefined) {
+        p.freed += dt
+        const yaw = Math.atan2(this.player.pos.x - p.rig.root.position.x, this.player.pos.z - p.rig.root.position.z)
+        p.rig.root.rotation.y += angleDelta(p.rig.root.rotation.y, yaw) * Math.min(1, dt * 5)
+        p.rig.update(dt, 0, p.freed < 2.2 ? CHEER : null, 8)
+        const k = clamp((p.freed - 3.4) / 1.8, 0, 1)
+        if (k > 0) {
+          p.rig.setDissolve(k)
+          if (Math.random() < 0.8) this.fx.emit(p.rig.root.position.x, 0.3 + Math.random() * 1.6, p.rig.root.position.z, 1, 0xffdca0, { speed: 0.6, up: 1.5, size: 0.035, life: 1.1, gravity: -1, spread: 0.7 })
+        }
+        p.rig.shade(dt)
+        if (k < 1) return true
+        p.rig.dispose()
+        return false
+      }
       const d = Math.hypot(this.player.pos.x - p.x, this.player.pos.z - p.z)
       const want = d < 7 ? Math.atan2(this.player.pos.x - p.x, this.player.pos.z - p.z) : p.yaw
       p.rig.root.rotation.y += angleDelta(p.rig.root.rotation.y, want) * Math.min(1, dt * 3)
       p.rig.update(dt, 0, null)
       p.rig.shade(dt)
+      return true
     })
     this.player.visuals(dt)
     this.fx.update(t)
@@ -548,30 +719,48 @@ export class Game {
       if (f.gone) f.dispose()
       return !f.gone
     })
+    this.allies.forEach((a) => a.update(dt))
+    this.allies = this.allies.filter((a) => {
+      if (a.gone) a.dispose()
+      return !a.gone
+    })
     this.moveShots(t)
     this.moveWaves(t)
+    this.explode(t)
+    this.tasks.forEach((f) => f(t))
     this.collect(t)
 
-    if (this.prompt) {
-      const near = Math.hypot(p.pos.x - this.prompt.x, p.pos.z - this.prompt.z) < 3
-      this.hud.prompt(near ? this.prompt.label : null, this.input.touch)
-      if (near && this.input.take('interact')) {
-        this.prompt.done = true
-        this.audio.play('select')
+    let best: Prompt | null = null
+    let range = 3
+    for (const q of this.prompts) {
+      const d = Math.hypot(p.pos.x - q.x, p.pos.z - q.z)
+      if (d < range && q.when()) {
+        best = q
+        range = d
       }
     }
-    if (this.foes.length && !this.marker) {
-      const f = this.nearest(200)
-      if (f && f.pos.distanceTo(p.pos) > 12) this.hud.pointer(this.project(f.pos.x, 2.4, f.pos.z), Math.round(f.pos.distanceTo(p.pos)))
-      else this.hud.pointer(null)
-    } else if (this.marker) {
-      const d = Math.hypot(this.marker.x - p.pos.x, this.marker.z - p.pos.z)
-      this.hud.pointer(d > 3.4 ? this.project(this.marker.x, 2.4, this.marker.z) : null, Math.round(d))
-    } else this.hud.pointer(null)
+    this.hud.prompt(best ? best.label : null, this.input.touch)
+    if (best && this.input.take('interact')) {
+      this.audio.play('select')
+      best.use()
+    }
+    const foe = this.nearest(200)
+    const goal = this.marker ?? (foe && foe.pos.distanceTo(p.pos) > 12 ? foe.pos : null)
+    if (goal) {
+      const far = Math.hypot(goal.x - p.pos.x, goal.z - p.pos.z)
+      if ((this.guideIn -= dt) <= 0 || Math.hypot(this.guide[0] - p.pos.x, this.guide[1] - p.pos.z) < 2) {
+        this.guideIn = 0.4
+        this.guide = this.world.route(p.pos.x, p.pos.z, goal.x, goal.z)
+      }
+      this.hud.pointer(far > 3.4 ? this.project(this.guide[0], 2.4, this.guide[1]) : null, Math.round(far))
+    } else {
+      this.guideIn = 0
+      this.hud.pointer(null)
+    }
 
-    const boss = this.foes.find((f) => f.boss)
-    this.hud.boss(boss && boss.alive ? boss.hp / boss.maxHp : null)
-    this.hud.vitals(p.hp, p.stamina, p.energy, this.powers, this.slow / 5, this.freeze / 3.2)
+    const boss = this.foes.find((f): f is Boss => f instanceof Boss && f.alive)
+    this.hud.boss(boss ? boss.hp / boss.maxHp : null, boss?.spec.name)
+    this.hud.vitals([p.hp / p.maxHp, p.stamina / p.maxStamina, p.energy / 100], [p.maxHp / 100, p.maxStamina / 100], this.powers, this.rewinds, [p.energy < p.cost('slow'), p.energy < p.cost('freeze'), p.energy < p.cost('rewind')], [this.slow > 0, this.freeze > 0])
     this.hud.bars(
       this.foes.filter((f) => f.alive && !f.boss && f.pos.distanceTo(p.pos) < 16 && (f.hp < f.maxHp || f === this.locked))
         .map((f) => ({ at: this.project(f.pos.x, f.height + 0.45, f.pos.z), k: f.hp / f.maxHp })),
@@ -586,6 +775,16 @@ export class Game {
       s.mesh.position.addScaledVector(s.vel, t * scale)
       s.life -= t * scale
       const at = s.mesh.position
+      if (s.kind === 'orb') {
+        const want = Math.atan2(p.pos.x - at.x, p.pos.z - at.z)
+        const have = Math.atan2(s.vel.x, s.vel.z)
+        const turn = have + clamp(angleDelta(have, want), -1.1 * t * scale, 1.1 * t * scale)
+        const v = Math.hypot(s.vel.x, s.vel.z)
+        s.vel.set(Math.sin(turn) * v, 0, Math.cos(turn) * v)
+        s.mesh.rotation.x += t * scale * 3
+        s.mesh.rotation.y += t * scale * 2
+        if (Math.random() < 0.5) this.fx.emit(at.x, at.y, at.z, 1, 0xffc648, { speed: 0.5, up: 0, size: 0.035, life: 0.5, gravity: 0 })
+      }
       if (s.kind === 'hand') {
         s.mesh.rotation.z += t * scale * 14
         if (Math.random() < 0.4) this.fx.emit(at.x, at.y, at.z, 1, 0xff8a3a, { speed: 0.4, up: 0, size: 0.04, life: 0.4, gravity: 0 })
@@ -608,6 +807,22 @@ export class Game {
       }
       if (!keep) this.discard(s.mesh)
       return keep
+    })
+  }
+
+  private explode(t: number): void {
+    const p = this.player
+    const scale = this.freeze > 0 ? 0 : this.slow > 0 ? 0.35 : 1
+    this.eruptions = this.eruptions.filter((e) => {
+      e.wait -= t * scale
+      e.mark.progress(1 - e.wait / e.total)
+      if (e.wait > 0) return true
+      e.mark.remove()
+      this.fx.emit(e.x, 0.2, e.z, 16, e.color, { speed: 3, up: 7, size: 0.09, life: 0.7, spread: e.r * 1.2, glow: 1.5 })
+      this.fx.ring(e.x, 0.12, e.z, e.color, 0.2, e.r * 1.25, 0.3)
+      this.audio.play('slam', e.x, e.z)
+      if (Math.hypot(p.pos.x - e.x, p.pos.z - e.z) < e.r) p.hurt(e.damage, new THREE.Vector3(e.x, 0, e.z), true)
+      return false
     })
   }
 
