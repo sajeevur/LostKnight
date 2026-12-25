@@ -137,7 +137,10 @@ export class View {
         }
         this.composer.addPass(ao)
       }
-      this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(4, 4), 0.34, 0.7, 1.05))
+      const bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.34, 0.7, 1.05)
+      const bright = bloom.materialHighPassFilter
+      bright.fragmentShader = bright.fragmentShader.replace('vec4 texel = texture2D( tDiffuse, vUv );', 'vec4 texel = min(texture2D(tDiffuse, vUv), vec4(4.0));')
+      this.composer.addPass(bloom)
       this.grade = new ShaderPass({ ...GRADE, defines: { RAYS: t.rays } } as never)
       this.composer.addPass(this.grade)
       this.composer.addPass(new OutputPass())
