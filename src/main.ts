@@ -4,6 +4,7 @@ import { Game } from './game'
 import { Input } from './input'
 import { ENDINGS } from './levels'
 import { bakeSteps } from './materials'
+import { rateWarning, refreshRate } from './screen'
 import { loadSave, loadSettings, storeSettings } from './save'
 import { $, Hud } from './ui'
 import { View, type Tier } from './view'
@@ -39,6 +40,9 @@ async function start(): Promise<void> {
   const menu = $('#menu')
   const title = $('#title')
   let fromTitle = false
+  let probing = false
+  const rateBox = $('#rate')
+  const graphics = $<HTMLSelectElement>('#graphics')
 
   const showTitle = () => {
     game.title()
@@ -64,6 +68,7 @@ async function start(): Promise<void> {
     $<HTMLSelectElement>('#graphics').value = settings.graphics
     $<HTMLInputElement>('#gentle').checked = settings.gentle
     $<HTMLInputElement>('#flashes').checked = settings.calmFlashes
+    rateBox.hidden = true
     menu.hidden = false
     if (!title_) game.setPaused(true)
     $('#resume').focus({ focusVisible: false } as FocusOptions)
@@ -134,10 +139,44 @@ async function start(): Promise<void> {
     settings.sensitivity = Number((e.target as HTMLInputElement).value)
     storeSettings(settings)
   }
-  $<HTMLSelectElement>('#graphics').onchange = (e) => {
-    settings.graphics = (e.target as HTMLSelectElement).value as typeof settings.graphics
+  const applyGraphics = (wanted: typeof settings.graphics) => {
+    settings.graphics = wanted
+    graphics.value = wanted
     view.setTier(tier())
     storeSettings(settings)
+  }
+
+  const changeGraphics = async (wanted: typeof settings.graphics) => {
+    probing = true
+    graphics.disabled = true
+    const rate = await refreshRate()
+    probing = false
+    graphics.disabled = false
+    const label = (v: string) => graphics.querySelector(`[value=${v}]`)!.textContent
+    const warning = rateWarning(wanted === 'auto' ? automatic() : wanted, rate, input.touch)
+    const buttons = rateBox.querySelector('div')!
+    rateBox.querySelector('p')!.textContent = warning ?? `Screen running at ${rate.now} Hz.`
+    rateBox.classList.toggle('plain', !warning)
+    buttons.hidden = !warning
+    rateBox.hidden = false
+    if (!warning) return applyGraphics(wanted)
+    const before = settings.graphics
+    graphics.value = before
+    $('#rate-yes').textContent = `Use ${label(wanted)}`
+    $('#rate-no').textContent = `Keep ${label(before)}`
+    $('#rate-yes').onclick = () => {
+      applyGraphics(wanted)
+      rateBox.hidden = true
+    }
+    $('#rate-no').onclick = () => {
+      rateBox.hidden = true
+    }
+    rateBox.scrollIntoView({ block: 'nearest' })
+  }
+
+  $<HTMLSelectElement>('#graphics').onchange = (e) => {
+    const wanted = (e.target as HTMLSelectElement).value as typeof settings.graphics
+    void changeGraphics(wanted)
   }
   $<HTMLInputElement>('#gentle').onchange = (e) => {
     settings.gentle = (e.target as HTMLInputElement).checked
@@ -175,6 +214,7 @@ async function start(): Promise<void> {
     requestAnimationFrame(loop)
     const ms = now - last
     last = now
+    if (probing) return
     if (DEV && (window as unknown as { hold?: boolean }).hold) return
     game.step(ms / 1000)
     view.render(ms / 1000)
