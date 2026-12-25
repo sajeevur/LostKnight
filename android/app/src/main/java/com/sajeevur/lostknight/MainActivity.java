@@ -5,6 +5,7 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.PowerManager;
 import android.view.Display;
 import android.view.View;
 import android.view.WindowInsets;
@@ -43,6 +44,8 @@ public class MainActivity extends Activity {
             params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
             getWindow().setAttributes(params);
         }
+        if (power().isSustainedPerformanceModeSupported()) getWindow().setSustainedPerformanceMode(true);
+        preferMode(60);
         web = new WebView(this);
         web.setBackgroundColor(Color.rgb(11, 13, 16));
         web.setOverScrollMode(View.OVER_SCROLL_NEVER);
@@ -96,6 +99,27 @@ public class MainActivity extends Activity {
         return getWindowManager().getDefaultDisplay();
     }
 
+    private PowerManager power() {
+        return getSystemService(PowerManager.class);
+    }
+
+    private void preferMode(int hz) {
+        Display.Mode current = screen().getMode();
+        float best = Float.MAX_VALUE;
+        int id = 0;
+        for (Display.Mode mode : screen().getSupportedModes()) {
+            if (hz == 0 || mode.getPhysicalWidth() != current.getPhysicalWidth() || mode.getPhysicalHeight() != current.getPhysicalHeight()) continue;
+            float gap = Math.abs(mode.getRefreshRate() - hz);
+            if (gap < best) {
+                best = gap;
+                id = mode.getModeId();
+            }
+        }
+        WindowManager.LayoutParams params = getWindow().getAttributes();
+        params.preferredDisplayModeId = id;
+        getWindow().setAttributes(params);
+    }
+
     private final class Files extends WebViewClient {
         @Override
         public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
@@ -143,6 +167,22 @@ public class MainActivity extends Activity {
                 }
             }
             return best;
+        }
+
+        @JavascriptInterface
+        public void preferRate(int hz) {
+            runOnUiThread(() -> preferMode(hz));
+        }
+
+        @JavascriptInterface
+        public int heat() {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return 0;
+            int status = power().getCurrentThermalStatus();
+            float headroom = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ? power().getThermalHeadroom(10) : Float.NaN;
+            if (status >= PowerManager.THERMAL_STATUS_SEVERE) return 3;
+            if (status == PowerManager.THERMAL_STATUS_MODERATE || headroom >= 0.95f) return 2;
+            if (status == PowerManager.THERMAL_STATUS_LIGHT || headroom >= 0.85f) return 1;
+            return 0;
         }
     }
 
