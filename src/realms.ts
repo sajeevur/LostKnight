@@ -2,7 +2,9 @@ import * as THREE from 'three'
 import type { Flame } from './fire'
 import { Builder, rng, type Paint, type Vec } from './geo'
 import { surface } from './materials'
-import type { World } from './world'
+import { wetReflection } from './mirror'
+import { foliage, plantOut, standee, type Plant, type Standee } from './nature'
+import { ruin, type World } from './world'
 
 const SAND: Paint = { hex: 0xe8c68e, mat: 'sandstone' }
 const SAND_ROCK: Paint = { hex: 0xd6ab74, mat: 'rock' }
@@ -112,18 +114,34 @@ function ancient(w: World, b: Builder, flames: Flame[]): void {
     const z = -4 + rand() * 54
     const h = 0.9 + rand() * 2.2
     const wide = rand() < 0.5
-    b.box(SAND, wide ? 5 : 1, h, wide ? 1 : 5, { p: [x, h / 2, z], noise: 0.35 })
+    ruin(b, SAND, x, z, wide ? 5 : 1, wide ? 1 : 5, [h, h * (0.3 + rand() * 0.7), h * (0.5 + rand() * 0.6)], rand)
     w.solid(x, z, wide ? 5 : 1, wide ? 1 : 5, h)
   }
   for (let i = 0; i < 40; i++) b.rock(SAND_ROCK, 0.2 + rand() * 0.6, { p: [(rand() < 0.5 ? -1 : 1) * (5 + rand() * 28), 0.05, -8 + rand() * 62] })
   for (let i = 0; i < 26; i++) {
     const a = rand() * 6.28
     const d = 46 + rand() * 36
+    if (w.rim(Math.sin(a) * d, Math.cos(a) * d + 4) < 0.4) continue
     b.rock(SAND_ROCK, 1.6 + rand() * 3, { p: [Math.sin(a) * d, w.rim(Math.sin(a) * d, Math.cos(a) * d + 4) - 0.3, Math.cos(a) * d + 4] }, true)
   }
   for (const [x, z, s] of [[-70, -86, 46], [18, -112, 62], [92, -78, 38]]) {
     for (let k = 0; k < 9; k++) b.add(new THREE.CylinderGeometry(s * 0.72 * (1 - (k + 1) / 9.3), s * 0.72 * (1 - k / 9.3), s / 9, 4), { hex: 0xd9b27c, mat: 'sandstone' }, { p: [x, k * (s / 9) + s / 18 - 2, z], r: [0, Math.PI / 4, 0] })
     b.add(new THREE.ConeGeometry(s * 0.09, s * 0.1, 4), GOLD, { p: [x, s * 0.99, z], r: [0, Math.PI / 4, 0] })
+  }
+  for (let i = 0; i < 26; i++) {
+    const near = i < 9
+    const x = (rand() < 0.5 ? -1 : 1) * (near ? 12 + rand() * 20 : 38 + rand() * 26)
+    const z = near ? 1 + rand() * 50 : -30 + rand() * 90
+    if (near && (w.boxes.some((q) => x > q.x0 - 1.2 && x < q.x1 + 1.2 && z > q.z0 - 1.2 && z < q.z1 + 1.2) || w.rounds.some((q) => Math.hypot(q.x - x, q.z - z) < q.r + 1.6))) continue
+    const s = 1.15 + rand() * 0.9
+    b.model('palm', { p: [x, near ? -0.05 : w.rim(x, z) - 0.1, z], r: [0, rand() * 6.28, 0], s: [s, s, s] })
+    if (near) w.rounds.push({ x, z, r: 0.45 })
+  }
+  for (const [x, z, q] of [[6.4, 34, 0], [-6.3, 25.5, 1], [9.8, 22, 2], [-9.9, 38.6, 3], [6.2, -14.6, 4], [-6.5, -14.4, 5]]) {
+    b.lathe({ hex: q % 2 ? 0xc87a4a : 0xd9a878, mat: 'plaster' }, [[0.18, 0], [0.34, 0.24], [0.38, 0.5], [0.24, 0.82], [0.15, 0.92], [0.2, 1.02]], { p: [x, 0, z], seg: 26 })
+    b.lathe({ hex: 0xb86a40, mat: 'plaster' }, [[0.14, 0], [0.26, 0.18], [0.29, 0.38], [0.17, 0.62], [0.13, 0.7], [0.17, 0.76]], { p: [x + 0.62, 0, z + 0.3], seg: 24 })
+    b.model('basket', { p: [x - 0.2, 0, z + 0.75], r: [0, q, 0], s: [1.6, 1.5, 1.6] })
+    w.rounds.push({ x: x + 0.2, z: z + 0.2, r: 0.7 })
   }
   palms(w, rand)
 }
@@ -195,7 +213,7 @@ function frozen(w: World, b: Builder, flames: Flame[]): void {
   ridge(15, 35, 33)
   ridge(-35, -15, 13)
   ridge(-7, 35, 13)
-  SPOTS.braziers.frozen.forEach(([x, z], i) => brazier(b, w, x, z, i === 0 ? flames : null))
+  if (w.era === 'frozen') SPOTS.braziers.frozen.forEach(([x, z], i) => brazier(b, w, x, z, i === 0 ? flames : null))
   for (let i = 0; i < 34; i++) {
     const x = (rand() < 0.5 ? -1 : 1) * (9 + rand() * 24)
     const z = -7 + rand() * 60
@@ -209,6 +227,7 @@ function frozen(w: World, b: Builder, flames: Flame[]): void {
     const a = rand() * 6.28
     const d = 47 + rand() * 32
     const y = w.rim(Math.sin(a) * d, Math.cos(a) * d + 4)
+    if (y < 0.4) continue
     b.rock(COLD_ROCK, 1.6 + rand() * 3, { p: [Math.sin(a) * d, y - 0.3, Math.cos(a) * d + 4] }, true)
     shard(b, Math.sin(a) * d + 3, y - 1, Math.cos(a) * d, 5 + rand() * 9, 1 + rand() * 1.4, [(rand() - 0.5) * 0.5, 0, (rand() - 0.5) * 0.5], DEEP_ICE)
   }
@@ -247,6 +266,38 @@ function frozen(w: World, b: Builder, flames: Flame[]): void {
   w.solid(0, -44.4, 6, 3, 1.4)
   b.box(ICE, 2, 1.1, 1.6, { p: [0, 1.8, -45] })
   for (let k = -5; k <= 5; k++) shard(b, k * 0.42, 1.2, -45.7, 6.4 - Math.abs(k) * 0.72, 0.32, [-0.05, 0, -k * 0.075], k % 2 ? ICE : DEEP_ICE)
+  if (w.era === 'palace') {
+    for (const z of [-20, -28, -36]) {
+      for (const s of [-1, 1]) {
+        b.tube(COLD_STONE, [[s * 17, 8.4, z], [s * 14.6, 10.6, z], [s * 11.5, 10.4, z], [s * 9.5, 8.6, z]], 0.42, { sides: 8 })
+        b.tube(COLD_STONE, [[s * 9.5, 8.6, z], [s * 7.6, 12, z], [s * 4, 14.8, z], [0, 15.8, z]], 0.5, { sides: 8, steps: 18 })
+        for (let k = 0; k < 7; k++) b.cyl(ICE, 0.13, 0.001, 0.7 + ((k * 5) % 4) * 0.42, 6, { p: [s * (1.2 + k * 1.15), 15.1 - (k * k) * 0.115 - ((k * 5) % 4) * 0.2, z] })
+      }
+      b.lathe(DEEP_ICE, [[0.05, 12.2], [0.5, 12.6], [0.62, 13.2], [0.2, 14.2], [0.1, 15.6]], { p: [0, 0, z], seg: 8 })
+      for (let k = 0; k < 10; k++) shard(b, Math.sin(k * 0.628) * 1.1, 12.1, z + Math.cos(k * 0.628) * 1.1, 1.3, 0.13, [Math.cos(k * 0.628) * 0.5, 0, -Math.sin(k * 0.628) * 0.5])
+    }
+    b.tube(COLD_STONE, [[0, 15.9, -13], [0, 15.8, -28], [0, 15.9, -46]], 0.42, { sides: 8 })
+    for (const s of [-1, 1]) for (let k = 0; k < 9; k++) b.cyl(ICE, 0.16, 0.001, 0.9 + ((k * 7) % 5) * 0.35, 6, { p: [s * 16.7, 8.7 - ((k * 7) % 5) * 0.17, -15 - k * 3.4] })
+  } else evergreens(w, rand)
+}
+
+function evergreens(w: World, rand: () => number): void {
+  const make = (n: number, from: number, to: number, kind: Standee, flat: boolean) => {
+    const list: Plant[] = []
+    for (let i = 0; i < n * 3 && list.length < n; i++) {
+      const a = rand() * 6.28
+      const d = from + rand() * (to - from)
+      const x = Math.sin(a) * d * 0.94
+      const z = Math.cos(a) * d * 1.12 + 4
+      if (Math.max(Math.abs(x) - 36.5, z - 58.5, -51 - z) < 0) continue
+      list.push({ x, y: w.rim(x, z), z, s: 0.9 + rand() * 0.8, r: rand() * 6.28, tint: new THREE.Color(0xb8c8d0) })
+    }
+    w.group.add(plantOut(standee(kind, flat), foliage('plants'), list, false))
+  }
+  make(38, 38, 58, 'fir', false)
+  make(34, 38, 58, 'spruce', false)
+  make(70, 56, 116, 'fir', true)
+  make(60, 56, 116, 'spruce', true)
 }
 
 function city(w: World, b: Builder, flames: Flame[]): void {
@@ -326,6 +377,13 @@ function city(w: World, b: Builder, flames: Flame[]): void {
     w.rounds.push({ x, z, r: 1.6 })
   }
   flames.push({ x: -5, y: 1.1, z: 34, s: 0.8 }, { x: -4.8, y: 1.1, z: 6, s: 0.7 })
+  for (const s of [-1, 1]) {
+    for (const z of [38.5, 29, 23.5, 9.5]) {
+      b.cyl(DARK_PANEL, 0.36, 0.42, 1.15, 16, { p: [s * 6.6, 0.58, z] }).torus(CHROME, 0.38, 0.03, { p: [s * 6.6, 1.12, z], r: [Math.PI / 2, 0, 0] })
+      w.rounds.push({ x: s * 6.6, z, r: 0.45 })
+    }
+    for (let k = 0; k < 9; k++) b.rock({ hex: 0x6c7488, mat: 'rock' }, 0.14 + rand() * 0.3, { p: [s * (5.2 + rand() * 2), 0.05, 2 + rand() * 50] })
+  }
 }
 
 function sign(b: Builder, x: number, y: number, z: number, tone: number, rand: () => number): void {
@@ -348,7 +406,7 @@ function field(w: World, b: Builder, flames: Flame[], smokes: Flame[]): void {
     w.rounds.push({ x, z, r: 1.7 })
   }
   for (const [x, z, r, len] of [[-26, 36, 0.5, 18], [27, -6, -0.6, 20], [-14, -30, 1.2, 14]]) {
-    b.box({ hex: 0x525c74, mat: 'facade' }, 6, len, 6, { p: [x, len * 0.26, z], r: [0.4, r, 1.05], round: 0 })
+    b.box({ hex: 0x26282f, mat: 'facade' }, 6, len, 6, { p: [x, len * 0.26, z], r: [0.4, r, 1.05], round: 0 })
     w.rounds.push({ x, z, r: 5.5 })
     flames.push({ x: x + 3, y: 1.4, z: z + 2, s: 1.3 })
   }
@@ -391,6 +449,19 @@ function field(w: World, b: Builder, flames: Flame[], smokes: Flame[]): void {
     flames.push({ x, y: 0.12, z, s })
     w.rounds.push({ x, z, r: 0.75 * s })
   }
+  for (const [x, z, ry] of [[-10, 30, 0.8], [16, 24, 3.9], [-18, 8, 1.9], [11, 3, 5.4], [-9, -12, 2.6]]) {
+    if (w.rounds.some((q) => Math.hypot(q.x - x, q.z - z) < q.r + 1.4)) continue
+    b.model('cannon', { p: [x, 0, z], r: [0, ry, 0], s: [1.35, 1.35, 1.35] })
+    w.rounds.push({ x, z, r: 1.15 })
+  }
+  for (let i = 0; i < 9; i++) {
+    const x = (rand() < 0.5 ? -1 : 1) * (7 + rand() * 25)
+    const z = -40 + rand() * 88
+    if (w.rounds.some((q) => Math.hypot(q.x - x, q.z - z) < q.r + 1.6)) continue
+    if (i % 3) b.model('stump', { p: [x, 0.06, z], r: [0, rand() * 6, 0], s: [1.1, 1.3, 1.1] }, 0x8a7a70)
+    else b.model('log', { p: [x, 0.2, z], r: [0, rand() * 6, 0] }, 0x7a6a60)
+    if (i % 2) b.model('barrel', { p: [x + 1.6, 0.36, z + 1.2], r: [Math.PI / 2, rand() * 6, 0], s: [1.1, 1.1, 1.1] }, 0x9a8a80)
+  }
   for (let i = 0; i < 12; i++) smokes.push({ x: (rand() < 0.5 ? -1 : 1) * (40 + rand() * 40), y: 5, z: -60 + rand() * 110, s: 5 + rand() * 4 })
 }
 
@@ -403,6 +474,11 @@ export function buildRealm(w: World): { flames: Flame[]; smokes: Flame[] } {
   else if (w.era === 'frozen' || w.era === 'palace') frozen(w, b, flames)
   else if (w.era === 'city' || w.era === 'spire') city(w, b, flames)
   else field(w, b, flames, smokes)
-  w.group.add(b.group(surface))
+  const built = b.group(surface)
+  w.group.add(built)
+  if (w.era === 'city' || w.era === 'spire') for (const [mat, windows, strength] of [['glow', false, 1.5], ['facade', true, 1.1]] as const) {
+    const m = built.children.find((c) => (c as THREE.Mesh).material === surface(mat)) as THREE.Mesh | undefined
+    if (m) w.group.add(wetReflection(m.geometry, windows, w.era === 'spire' ? strength * 1.3 : strength))
+  }
   return { flames, smokes }
 }

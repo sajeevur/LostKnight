@@ -51,9 +51,9 @@ const MOODS: Record<Era, Mood> = {
   },
   final: {
     top: 0x33264a, horizon: 0xd98a62, sunColor: 0xffb684, sun: [-20, 13, -30], sunPower: 4.4,
-    ground: 0x4a3038, ambient: 1.35, fog: 0.006, fogColor: 0x8a5a58, grass: 0x6b5a56, path: 0x8e7a70,
+    ground: 0x5c4246, ambient: 1.85, fog: 0.006, fogColor: 0x8a5a58, grass: 0x6b5a56, path: 0x8e7a70,
     exposure: 1.05, mist: 0xff8a50, stars: 0.6,
-    photo: 'kloppenheim_06', tint: 0xff9468, gain: 0.85,
+    photo: 'kloppenheim_06', tint: 0xffae88, gain: 0.85,
   },
   ancient: {
     top: 0x2f86c8, horizon: 0xf6dcae, sunColor: 0xfff0cf, sun: [-20, 27, -26], sunPower: 5,
@@ -77,27 +77,27 @@ const MOODS: Record<Era, Mood> = {
     land: { photo: 'snow', turn: 0.26, tint: 0xe4efff, gain: 1.6, rim: 5 },
   },
   palace: {
-    top: 0x0f1c46, horizon: 0x5a8cb8, sunColor: 0xb6d6ff, sun: [-22, 24, 10], sunPower: 3.4,
-    ground: 0x40587c, ambient: 1.7, fog: 0.012, fogColor: 0x5478a0, grass: 0xd6e6fb, path: 0xa8c4e2,
+    top: 0x35456e, horizon: 0x9ab4cc, sunColor: 0xd8e6ff, sun: [-22, 24, 10], sunPower: 3,
+    ground: 0x66768e, ambient: 1.75, fog: 0.012, fogColor: 0x5478a0, grass: 0xd6e6fb, path: 0xa8c4e2,
     exposure: 1.25, mist: 0x9cc8f0, stars: 1,
-    photo: 'qwantani_moonrise', tint: 0x94bcff, gain: 0.42,
+    photo: 'qwantani_moonrise', tint: 0xb4ccf4, gain: 0.46,
     land: { photo: 'snow', turn: 0.26, tint: 0x8fb4f0, gain: 0.55, rim: 5 },
   },
   city: {
-    top: 0x141338, horizon: 0x8a4f86, sunColor: 0xc0a8ff, sun: [26, 24, -20], sunPower: 2.4,
-    ground: 0x2a3148, ambient: 1.75, fog: 0.0115, fogColor: 0x4a3f6c, grass: 0x8e98ac, path: 0x9ca6ba,
+    top: 0x2c2c4c, horizon: 0x8a6c8c, sunColor: 0xd0c4f4, sun: [26, 24, -20], sunPower: 2.2,
+    ground: 0x434a5c, ambient: 2.1, fog: 0.0115, fogColor: 0x4a3f6c, grass: 0x8e98ac, path: 0x9ca6ba,
     exposure: 1.3, mist: 0x8f7fd0, stars: 0.5,
-    photo: 'belfast_sunset', tint: 0xb09aff, gain: 0.5,
+    photo: 'belfast_sunset', tint: 0xc4b4ec, gain: 0.52,
   },
   spire: {
-    top: 0x0b1030, horizon: 0x3f6f9a, sunColor: 0xa9c8ff, sun: [-22, 25, 12], sunPower: 3,
-    ground: 0x2a3148, ambient: 1.9, fog: 0.011, fogColor: 0x33507a, grass: 0x8e98ac, path: 0xa4aec2,
+    top: 0x2c3454, horizon: 0x7d92ac, sunColor: 0xc8d8f4, sun: [-22, 25, 12], sunPower: 1.3,
+    ground: 0x4a5062, ambient: 2.3, fog: 0.011, fogColor: 0x33507a, grass: 0x8e98ac, path: 0xa4aec2,
     exposure: 1.3, mist: 0x7fb0e8, stars: 0.8,
-    photo: 'qwantani_moonrise', tint: 0x7ea4ff, gain: 0.34,
+    photo: 'qwantani_moonrise', tint: 0xa4b8e8, gain: 0.38,
   },
   field: {
     top: 0x4a4a5e, horizon: 0xe0935e, sunColor: 0xffb27a, sun: [-28, 13, -26], sunPower: 4.2,
-    ground: 0x5a463c, ambient: 1.15, fog: 0.0105, fogColor: 0xa87e66, grass: 0x8a7462, path: 0x94806e,
+    ground: 0x6a584c, ambient: 1.65, fog: 0.0095, fogColor: 0xa87e66, grass: 0x8a7462, path: 0x94806e,
     exposure: 1.05, mist: 0xd9a27c, stars: 0,
     photo: 'kloppenheim_06', tint: 0xffc79c, gain: 0.85,
     land: { photo: 'koppie', turn: -0.07, tint: 0xffbe94, gain: 1.2, rim: 3.4 },
@@ -121,6 +121,30 @@ const HORIZON: Record<SkyPhoto, [number, number, number]> = {
   belfast_sunset: [0.235, 0.217, 0.258], kloofendal_48d_partly_cloudy: [0.326, 0.344, 0.418], kloppenheim_06: [0.448, 0.44, 0.418],
   kloppenheim_07: [0.369, 0.356, 0.363], overcast_soil: [0.201, 0.193, 0.186], qwantani_moonrise: [0.5, 0.62, 0.74],
   qwantani_sunset: [0.676, 0.676, 0.606], snow_field: [0.293, 0.293, 0.288], wasteland_clouds: [0.403, 0.456, 0.418],
+}
+
+export function ruin(b: Builder, paint: Paint, x: number, z: number, w: number, d: number, tops: number[], rand: () => number): void {
+  const along = w > d
+  const long = Math.max(w, d)
+  const thick = Math.min(w, d)
+  const high = Math.max(...tops)
+  for (let c = 0; c < Math.ceil(high / 0.46); c++) {
+    let o = -long / 2 - (c % 2) * 0.45
+    while (o < long / 2) {
+      const len = 0.75 + rand() * 0.45
+      const from = Math.max(o, -long / 2)
+      const to = Math.min(o + len, long / 2)
+      const mid = (from + to) / 2
+      const u = Math.min(tops.length - 1.001, Math.max(0, ((mid + long / 2) / long) * tops.length - 0.5))
+      const k = Math.floor(u)
+      const top = tops[k] + ((tops[k + 1] ?? tops[k]) - tops[k]) * (u - k) + (rand() - 0.5) * 0.55
+      o += len
+      if (to - from < 0.12 || c * 0.46 + 0.3 > top) continue
+      const loose = c * 0.46 + 0.9 > top ? 0.16 : 0.02
+      const size: [number, number, number] = [to - from - 0.02, 0.45, thick * (0.9 + rand() * 0.14)]
+      b.box(paint, ...size, { p: [x + (along ? mid : (rand() - 0.5) * loose), c * 0.46 + 0.22, z + (along ? (rand() - 0.5) * loose : mid)], r: [(rand() - 0.5) * loose, (along ? 0 : Math.PI / 2) + (rand() - 0.5) * loose, (rand() - 0.5) * loose], vary: 0.16, round: 0.05 })
+    }
+  }
 }
 
 const both = (list: [number, number][]): [number, number][] => list.flatMap(([x, z]): [number, number][] => (x ? [[x, z], [-x, z]] : [[x, z]]))
@@ -242,6 +266,7 @@ export class World {
       const { flames, smokes } = buildRealm(this)
       this.flames = flames
       this.smokes = smokes
+      if (era === 'spire') this.machinery()
     } else {
       this.ground()
       this.village(era, castle)
@@ -287,6 +312,36 @@ export class World {
       const v = this.castles[k]
       if (v) v.group.visible = k === c
     }
+  }
+
+  machinery(): void {
+    const steel: Paint = { hex: 0xaab4c8, mat: 'steel' }
+    const dark: Paint = { hex: 0x566076, mat: 'panel' }
+    const wheel = (r: number, teeth: number, tone: number) => {
+      const b = new Builder(teeth)
+      b.add(new THREE.TorusGeometry(r, r * 0.09, 8, 80), steel, { s: [1, 1, 1.5] }).torus(dark, r * 0.8, r * 0.04, { seg: 64 }).torus(lamp(tone), r * 0.9, r * 0.018, { p: [0, 0, r * 0.12], seg: 80 })
+      b.cyl(dark, r * 0.26, r * 0.26, r * 0.34, 32, { r: [Math.PI / 2, 0, 0] }).ball(lamp(tone), r * 0.11, { p: [0, 0, r * 0.2], s: [1, 1, 0.5] }, 20)
+      for (let i = 0; i < teeth; i++) b.box(steel, r * 0.14, r * 0.2, r * 0.24, { p: [Math.sin((i / teeth) * 6.283) * r * 1.13, Math.cos((i / teeth) * 6.283) * r * 1.13, 0], r: [0, 0, -(i / teeth) * 6.283], round: r * 0.02 })
+      for (let i = 0; i < 6; i++) b.box(steel, r * 0.12, r * 0.62, r * 0.1, { p: [Math.sin(i * 1.0472) * r * 0.54, Math.cos(i * 1.0472) * r * 0.54, 0], r: [0, 0, -i * 1.0472], round: r * 0.02 })
+      return b.group(surface, false)
+    }
+    for (const [x, y, z, r, turn, speed, tone] of [
+      [0, 7.6, -45.4, 3.9, 0, 0.22, 0xff4f9a], [-6.9, 5.2, -45.3, 2.5, 0, -0.34, 0x37d6ff], [6.9, 5.2, -45.3, 2.5, 0, -0.34, 0x37d6ff], [-4.2, 11.4, -45.5, 1.7, 0, -0.5, 0x37d6ff], [4.2, 11.4, -45.5, 1.7, 0, -0.5, 0x37d6ff],
+      [-16.5, 6.4, -24, 2.7, 1.5708, 0.3, 0xff4f9a], [-16.4, 4.6, -29.1, 2, 1.5708, -0.4, 0x37d6ff], [16.5, 6.4, -34, 2.7, -1.5708, 0.3, 0xff4f9a], [16.4, 4.6, -28.9, 2, -1.5708, -0.4, 0x37d6ff],
+    ]) {
+      const holder = new THREE.Group()
+      const g = wheel(r, Math.round(r * 7), tone)
+      holder.position.set(x, y, z)
+      holder.rotation.y = turn
+      holder.add(g)
+      this.group.add(holder)
+      this.gears.push({ mesh: g, speed })
+    }
+    const b = new Builder(12)
+    for (const s of [-1, 1]) for (const z of [-21, -34]) b.tube(dark, [[s * 9, 8.8, z], [s * 7.5, 11.2, z], [s * 3.6, 12.6, z], [0, 13, z]], 0.34, { sides: 8, steps: 16 })
+    b.torus(dark, 4.2, 0.34, { p: [0, 12.4, -28], r: [Math.PI / 2, 0, 0], seg: 60 }).torus(lamp(0x37d6ff), 4.2, 0.09, { p: [0, 12.02, -28], r: [Math.PI / 2, 0, 0], seg: 70 }).torus(lamp(0xff4f9a), 3.4, 0.05, { p: [0, 12.1, -28], r: [Math.PI / 2, 0, 0], seg: 60 })
+    for (let k = 0; k < 4; k++) b.cyl(dark, 0.09, 0.09, 6, 8, { p: [Math.sin(k * 1.5708) * 4.2, 15.4, -28 + Math.cos(k * 1.5708) * 4.2] })
+    this.group.add(b.group(surface, false))
   }
 
   collapse(): void {
@@ -671,7 +726,7 @@ export class World {
       if (empty) {
         for (const [dx, dz, ww, dd] of [[0, -d / 2, w, 0.4], [0, d / 2, w, 0.4], [-w / 2, 0, 0.4, d], [w / 2, 0, 0.4, d]]) {
           const h = 0.8 + rand() * 1.9
-          b.box(DARK_STONE, ww, h, dd, { p: [x + dx, h / 2, z + dz], vary: 0.12 })
+          ruin(b, DARK_STONE, x + dx, z + dz, ww, dd, [h, h * (0.4 + rand() * 0.6), h * (0.5 + rand() * 0.7)], rand)
           this.solid(x + dx, z + dz, ww, dd, h)
         }
         b.box(TIMBER, 0.3, 3.8, 0.3, { p: [x - w / 2, 1.8, z - d / 2], r: [0.1, 0, 0.12] })
@@ -680,7 +735,7 @@ export class World {
         return
       }
       const wall: Paint = era === 'past' ? PLASTER : { hex: 0xa9a49c, mat: 'plaster' }
-      const roof: Paint = era === 'past' ? (i % 2 ? THATCH : { hex: 0xc4694a, mat: 'slate' }) : { hex: 0x6b7488, mat: 'slate' }
+      const roof: Paint = era === 'past' ? (i % 2 ? THATCH : { hex: 0xa8745c, mat: 'slate' }) : { hex: 0x6b7488, mat: 'slate' }
       b.box(STONE, w + 0.3, 0.7, d + 0.3, { p: [x, 0.35, z], vary: 0.12 })
       b.box(wall, w, 3.1, d, { p: [x, 1.9, z] })
       for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box(TIMBER, 0.26, 3.3, 0.26, { p: [x + (sx * w) / 2, 1.9, z + (sz * d) / 2] })
@@ -690,6 +745,21 @@ export class World {
         b.box(TIMBER, 0.18, 2.3, 0.1, { p: [x + w * 0.22, 2.5, z + (sz * d) / 2 + sz * 0.02], r: [0, 0, -0.6] })
       }
       b.prism(wall, w, 2.3, d - 0.1, { p: [x, 3.4, z] })
+      const back = x - (facing * w) / 2
+      for (const sz of [-1, 1]) {
+        const face = z + sz * (d / 2 + 0.015)
+        b.box(TIMBER, w + 0.1, 0.22, 0.13, { p: [x, 3.42, face] }).box(TIMBER, w + 0.1, 0.2, 0.13, { p: [x, 0.8, face] })
+        b.box(TIMBER, 0.2, 2.6, 0.11, { p: [x, 2.1, face] }).box(TIMBER, 0.18, 1.9, 0.11, { p: [x, 4.35, face - sz * 0.03] })
+        for (const e of [-1, 1]) b.box(TIMBER, 0.16, 1.25, 0.1, { p: [x + e * w * 0.2, 4.0, face - sz * 0.03], r: [0, 0, e * 0.72] })
+      }
+      for (const [px, near] of [[back, true], [x + (facing * w) / 2, false]] as const) {
+        const out = near ? -facing : facing
+        b.box(TIMBER, 0.12, 0.2, d + 0.1, { p: [px + out * 0.015, 3.38, z] }).box(TIMBER, 0.12, 0.18, d + 0.1, { p: [px + out * 0.015, 0.8, z] })
+        if (!near) continue
+        b.box(TIMBER, 0.11, 0.18, d, { p: [px + out * 0.01, 2.1, z] })
+        for (const e of [-0.25, 0.02, 0.27]) b.box(TIMBER, 0.11, 2.6, 0.18, { p: [px + out * 0.01, 2.1, z + e * d] })
+        for (const e of [-1, 1]) b.box(TIMBER, 0.1, 1.55, 0.15, { p: [px + out * 0.005, 1.45, z + e * d * 0.38], r: [e * 0.75, 0, 0] })
+      }
       const slope = Math.atan2(2.3, w / 2)
       const len = Math.hypot(w / 2, 2.3) + 0.9
       for (const s of [-1, 1]) {
@@ -710,7 +780,7 @@ export class World {
           b.box(TIMBER, 0.24, 1.2, 0.14, { p: [fx + facing * 0.1, 2.2, z + dz + e * 0.52] })
           b.box(TIMBER, e > 0 ? 0.26 : 0.42, 0.14, 1.3, { p: [fx + facing * (e > 0 ? 0.11 : 0.18), 2.2 + e * 0.52, z + dz] })
         }
-        b.box(era === 'past' ? lamp(0x9a7038) : lamp(0xffab4a), 0.05, 0.9, 0.92, { p: [fx - facing * 0.0, 2.2, z + dz] })
+        b.box({ hex: era === 'past' ? 0xd08a40 : 0xffa040, mat: 'pane' }, 0.05, 0.9, 0.92, { p: [fx - facing * 0.0, 2.2, z + dz] })
         b.box(TIMBER, 0.05, 0.85, 0.06, { p: [fx + facing * 0.13, 2.2, z + dz] })
         b.box(TIMBER, 0.05, 0.06, 0.95, { p: [fx + facing * 0.13, 2.2, z + dz] })
         for (const e of [-0.72, 0.72]) b.box({ hex: era === 'past' ? 0x567a72 : 0x4a5060, mat: 'wood' }, 0.06, 1, 0.44, { p: [fx + facing * 0.09, 2.2, z + dz + e] })
@@ -768,7 +838,8 @@ export class World {
     for (let i = 0; i < 46; i++) {
       const a = rand() * Math.PI * 2
       const d = 48 + rand() * 40
-      b.rock(era === 'past' ? ROCK : DARK_ROCK, 1.5 + rand() * 3, { p: [Math.sin(a) * d, this.rim(Math.sin(a) * d, Math.cos(a) * d + 4) - 0.2, Math.cos(a) * d + 4], s: [1, 0.7, 1] }, true)
+      if (this.rim(Math.sin(a) * d, Math.cos(a) * d + 4) < 0.25) continue
+      b.rock(era === 'past' ? 0x8d877a : 0x6c6e7e, 1.2 + rand() * 2.4, { p: [Math.sin(a) * d, this.rim(Math.sin(a) * d, Math.cos(a) * d + 4) - 0.2, Math.cos(a) * d + 4], s: [1, 0.7, 1] }, true)
     }
     for (const s of [-1, 1]) for (let z = 43; z < 56; z += 2.6) {
       b.box(TIMBER, 0.16, 1.25, 0.16, { p: [s * 5.4, 0.6, z] })
@@ -858,7 +929,7 @@ export class World {
         const n = Math.floor(long / 1.7)
         for (let i = 0; i < n; i++) {
           const o = -long / 2 + (i + 0.5) * (long / n)
-          b.box(stone, w > d ? 0.95 : d, 0.8, w > d ? d : 0.95, { p: [x + (w > d ? o : 0), H + 0.4, z + (w > d ? 0 : o)], vary: 0.1 })
+          b.box(stone, w > d ? 0.95 : w, 0.8, w > d ? d : 0.95, { p: [x + (w > d ? o : 0), H + 0.4, z + (w > d ? 0 : o)], vary: 0.1 })
         }
         b.box(stone, w > d ? w : w + 0.7, 0.9, w > d ? d + 0.7 : d, { p: [x, 0.45, z] })
         for (let i = 0; i < long / 0.9; i++) {
@@ -876,27 +947,32 @@ export class World {
       }
       const long = Math.max(w, d)
       const n = Math.round(long / 2.6)
-      for (let i = 0; i < n; i++) {
+      const tops = Array.from({ length: n }, () => (rand() < 0.28 ? 0.45 : 0.9 + rand() * 3))
+      ruin(b, stone, x, z, w, d, tops, rand)
+      tops.forEach((h, i) => {
         const o = -long / 2 + (i + 0.5) * (long / n)
-        const h = rand() < 0.28 ? 0.35 : 0.9 + rand() * 3
         const px = x + (w > d ? o : 0)
         const pz = z + (w > d ? 0 : o)
-        const pw = w > d ? long / n : w
-        const pd = w > d ? d : long / n
-        b.box(stone, pw, h, pd, { p: [px, h / 2, pz], vary: 0.12, noise: 0.45 })
-        if (h > 0.8) add(px, pz, pw, pd, h)
-        b.rock(loose, 0.5 + rand() * 0.6, { p: [px + (rand() - 0.5) * 4, 0.25, pz + (rand() - 0.5) * 4] })
-      }
+        if (h > 0.8) add(px, pz, w > d ? long / n : w, w > d ? d : long / n, h)
+        b.rock(loose, 0.4 + rand() * 0.5, { p: [px + (rand() - 0.5) * 4.6, 0.12, pz + (rand() - 0.5) * 4.6] })
+      })
     }
     wall(-10.5, -12, 13, 1.8)
     wall(10.5, -12, 13, 1.8)
     wall(-18, -29, 1.8, 34)
     wall(18, -29, 1.8, 34)
+    wall(-12.6, -45, 9, 1.8)
+    wall(12.6, -45, 9, 1.8)
 
     const tower = (x: number, z: number, r: number, h: number) => {
       if (kind === 'fallen') {
         const k = 1.4 + rand() * 2.6
-        b.add(new THREE.CylinderGeometry(r * 0.94, r * 1.05, k, 22, 4), stone, { p: [x, k / 2, z], noise: 0.5 }, true)
+        for (let c = 0; c < Math.ceil(k / 0.46); c++) for (let i = 0; i < 16; i++) {
+          const a = ((i + (c % 2) * 0.5) / 16) * 6.283
+          if (c * 0.46 > k * (0.45 + 0.55 * Math.sin(a * 1.5 + x) ** 2)) continue
+          b.box(stone, r * 0.4, 0.45, 0.7, { p: [x + Math.sin(a) * r * 0.86, c * 0.46 + 0.22, z + Math.cos(a) * r * 0.86], r: [(rand() - 0.5) * 0.05, a + (rand() - 0.5) * 0.06, 0], vary: 0.16, round: 0.05 })
+        }
+        b.cyl(stone, r * 0.62, r * 0.7, k * 0.3, 18, { p: [x, k * 0.15, z] })
         for (let i = 0; i < 6; i++) b.rock(loose, 0.6 + rand() * 0.8, { p: [x + (rand() - 0.5) * 8, 0.3, z + (rand() - 0.5) * 7] })
         rounds.push({ x, z, r })
         return
@@ -938,7 +1014,7 @@ export class World {
       b.model('door', { p: [0, 0, -40.42], s: [1.62, 1.62, 1.62] })
       b.box(stone, 4.6, 0.5, 0.6, { p: [0, 5.05, -40.3] })
       for (const s of [-1, 1]) b.box(stone, 0.6, 5, 0.6, { p: [s * 1.95, 2.5, -40.3] })
-      for (const x of [-5, -2.6, 2.6, 5]) b.box(future ? lamp(0xff5a30) : lamp(0xc98a40), 0.7, 1.6, 0.1, { p: [x, kh * 0.65, -40.46] })
+      for (const x of [-5, -2.6, 2.6, 5]) b.box({ hex: future ? 0xff5a30 : 0xe09a48, mat: 'pane' }, 0.7, 1.6, 0.1, { p: [x, kh * 0.65, -40.46] })
       for (const s of [-1, 1]) b.banner(0xa3202e, 1.8, 5.2, { p: [s * 3.8, 5, -40.2] })
       add(0, -44, 15, 7, kh)
       for (const s of [-1, 1]) {
@@ -959,13 +1035,12 @@ export class World {
     } else {
       for (const s of [-1, 1]) {
         const h = 1.5 + rand() * 1.5
-        b.box(stone, 1.6, h, 3, { p: [s * 4, h / 2, -12], noise: 0.4 })
+        ruin(b, stone, s * 4, -12, 1.6, 3, [h, h * 0.6], rand)
         add(s * 4, -12, 1.6, 3, h)
       }
-      for (let i = 0; i < 5; i++) {
-        const h = 1 + rand() * 4.4
-        b.box(stone, 3, h, 5, { p: [-6 + i * 3, h / 2, -44], noise: 0.6, vary: 0.12 })
-      }
+      ruin(b, stone, 0, -42, 15, 1.4, [4.2, 5.4, 2.2, 0.9, 3.4, 4.8], rand)
+      ruin(b, stone, -7, -44.5, 1.4, 5, [4.6, 2.6], rand)
+      ruin(b, stone, 7, -44.5, 1.4, 5, [5.2, 3], rand)
       add(0, -44, 15, 5, 3)
       b.box(flag, 1.6, 0.08, 3.2, { p: [7, 0.3, -27], r: [0.1, 0.7, 0.05] })
       for (let i = 0; i < 34; i++) {

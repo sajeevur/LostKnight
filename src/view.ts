@@ -190,8 +190,8 @@ export class View {
     f.color.setHex(m.fogColor).lerp(this.grey, (1 - sun) * 0.75).multiplyScalar(1 - cloud * 0.18 * (1 - sun)).lerp(this.white, flash * 0.35 + snow * 0.12)
     AIR.haze.value.copy(f.color)
     AIR.murk.value = f.density
-    this.fill.intensity = m.ambient * (0.55 + sun * 0.35 + snow * 0.25) + flash * 1.6
-    this.scene.environmentIntensity = m.ambient * (0.42 + sun * 0.58) + flash * 0.7
+    this.fill.intensity = m.ambient * (0.66 + sun * 0.24 + snow * 0.25) + flash * 1.6
+    this.scene.environmentIntensity = m.ambient * (0.56 + sun * 0.44) + flash * 0.7
     this.glare = sun
     this.lens = AIR.wet.value * Math.min(1, this.rain)
   }

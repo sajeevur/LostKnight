@@ -120,7 +120,7 @@ export class Trail {
         vertexShader: 'attribute vec2 alpha; varying vec2 a; void main(){ a = alpha; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
         fragmentShader: `uniform vec3 color; varying vec2 a; ${GRAIN}
           void main(){ float v = a.y; float edge = smoothstep(0.3, 0.9, v) * smoothstep(1.0, 0.94, v); float grain = 0.45 + 0.75 * gn(vec2(v * 46.0, a.x * 2.0)) * gn(vec2(v * 17.0 + 4.0, 1.0)) * 1.6;
-            gl_FragColor = vec4(mix(color, vec3(1.0), 0.45) * 1.5, a.x * a.x * edge * grain * 0.5); }`,
+            gl_FragColor = vec4(mix(color, vec3(1.0), 0.45) * 1.5, a.x * a.x * edge * grain * 0.3); }`,
         transparent: true,
         depthWrite: false,
         side: THREE.DoubleSide,
@@ -192,7 +192,7 @@ export class Fx {
         void main(){ q = position.xy; vTint = tint; vSoft = step(0.0, -motion.w); vLife = abs(motion.w); vSeed = fract(place.x * 7.3 + place.z * 3.1);
           vec4 v = viewMatrix * vec4(place.xyz, 1.0); vec3 m = (viewMatrix * vec4(motion.xyz, 0.0)).xyz; float speed = length(m.xy);
           vec2 dir = speed > 0.05 ? m.xy / speed : vec2(0.0, 1.0); float size = place.w;
-          vec2 glint = dir * position.y * size * (1.3 + min(speed, 9.0) * 0.55) + vec2(dir.y, -dir.x) * position.x * size * 0.8;
+          float close = smoothstep(0.8, 3.4, -v.z); vec2 glint = (dir * position.y * size * (1.1 + min(speed, 9.0) * 0.5) + vec2(dir.y, -dir.x) * position.x * size * 0.46) * close;
           float a = vSeed * 6.28 + vLife; vec2 puff = mat2(cos(a), sin(a), -sin(a), cos(a)) * position.xy * size * (3.0 + (1.0 - vLife) * 9.0);
           v.xy += mix(glint, puff, vSoft); gl_Position = projectionMatrix * v; }`,
       fragmentShader: `varying vec2 q; varying vec3 vTint; varying float vSoft; varying float vLife; varying float vSeed; ${GRAIN}

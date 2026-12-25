@@ -16,7 +16,7 @@ const SKIES: Record<Sky, Mix> = {
   overcast: { cloud: 0.8, rain: 0, snow: 0, debris: 0.3, wind: 0.4, fog: 1.3, bolts: 0, sun: 0.45 },
   rain: { cloud: 0.92, rain: 0.6, snow: 0, debris: 0.1, wind: 0.45, fog: 1.6, bolts: 0.02, sun: 0.28 },
   storm: { cloud: 1, rain: 1, snow: 0, debris: 0.35, wind: 1, fog: 1.8, bolts: 0.13, sun: 0.16 },
-  fog: { cloud: 0.7, rain: 0, snow: 0, debris: 0, wind: 0.08, fog: 2.4, bolts: 0, sun: 0.4 },
+  fog: { cloud: 0.7, rain: 0, snow: 0, debris: 0, wind: 0.08, fog: 1.6, bolts: 0, sun: 0.4 },
   snow: { cloud: 0.75, rain: 0, snow: 0.6, debris: 0, wind: 0.3, fog: 1.5, bolts: 0, sun: 0.6 },
   blizzard: { cloud: 1, rain: 0, snow: 1, debris: 0, wind: 1, fog: 2.3, bolts: 0.03, sun: 0.35 },
   ash: { cloud: 0.55, rain: 0, snow: 0, debris: 0.7, wind: 0.45, fog: 1, bolts: 0.035, sun: 0.85 },
@@ -35,7 +35,7 @@ const VERTEX = `attribute vec4 seed; uniform float time, amount, across, along; 
     vec3 side = normalize(cross(dir, vec3(0.0, 0.0, 1.0)) + 0.0001);
     if (kind == 2) side *= 0.3 + 0.7 * abs(sin(time * 5.0 + seed.y * 50.0));
     v.xyz += dir * position.y * along + side * position.x * across * (kind == 0 ? min(1.0, -v.z / 4.5) : 1.0);
-    fade = step(seed.w, amount) * smoothstep(0.5, 2.0, -v.z) * step(0.0, p.y);
+    fade = step(seed.w, amount) * smoothstep(kind == 1 ? 1.4 : 0.5, kind == 1 ? 4.0 : 2.0, -v.z) * step(0.0, p.y);
     gl_Position = projectionMatrix * v;
   }`
 const FRAGMENT = `uniform vec3 color; uniform float alpha; uniform int kind; varying vec2 q; varying float fade; varying float tone;

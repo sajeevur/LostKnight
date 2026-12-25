@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { PROPS, propMaps, SCANS, scan, type Maps, type Prop, type Scan } from './assets'
 
 export type Surface =
-  | Scan | Prop | 'plain' | 'marble' | 'ice' | 'facade' | 'banner' | 'mail' | 'skin' | 'glow'
+  | Scan | Prop | 'plain' | 'pane' | 'marble' | 'ice' | 'facade' | 'banner' | 'mail' | 'skin' | 'glow'
 
 export const AIR = {
   time: { value: 0 },
@@ -254,18 +254,35 @@ export function bakeSteps(): (() => void)[] {
 const cache = new Map<Surface, THREE.Material>()
 
 const EXTRA: Partial<Record<Surface, string>> = {
+  banner: `
+    #if NUM_DIR_LIGHTS > 0
+    totalEmissiveRadiance += diffuseColor.rgb * directionalLights[0].color * 0.34 * saturate(-dot(normal, directionalLights[0].direction));
+    #endif`,
+  pane: `vec3 side = inverseTransformDirection(normalize(vNormal), viewMatrix); vec2 at = (abs(side.x) > abs(side.z) ? vPlace.zy : vPlace.xy) / vec2(0.15, 0.21);
+    vec2 slope = vec2(at.x + at.y, at.x - at.y); vec2 cell = floor(slope); vec2 f = abs(fract(slope) - 0.5); float lead = smoothstep(0.43, 0.47, max(f.x, f.y));
+    float wave = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453); vec3 look = normalize(vViewPosition);
+    float room = 0.42 + 0.58 * smoothstep(0.1, 0.9, fract(vPlace.y * 0.5 - 0.6)) * (0.75 + 0.25 * sin(at.x * 0.7 + look.x * 3.0));
+    diffuseColor.rgb = mix(vec3(0.03, 0.028, 0.025), vec3(0.05), lead); roughnessFactor = mix(0.07 + wave * 0.12, 0.7, lead);
+    normal = normalize(normal + (vec3(wave, fract(wave * 7.3), 0.5) - 0.5) * 0.09);
+    totalEmissiveRadiance += vColor * (1.0 - lead) * (0.35 + 0.65 * wave) * room * 1.7;`,
   ice: `float edgeOn = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 2.0);
     totalEmissiveRadiance += vColor * vec3(0.05, 0.2, 0.32) * (0.35 + edgeOn * 1.6);`,
-  facade: `vec3 face = inverseTransformDirection(normalize(vNormal), viewMatrix); vec2 grid = abs(face.x) > abs(face.z) ? vPlace.zy : vPlace.xy;
+  facade: `vec3 face = inverseTransformDirection(normalize(vNormal), viewMatrix); bool sideways = abs(face.x) > abs(face.z); vec2 grid = sideways ? vPlace.zy : vPlace.xy;
     if (abs(face.y) < 0.5 && vPlace.y > 3.6) {
       vec2 pane = grid / vec2(1.5, 2.3); vec2 id = floor(pane); vec2 f = fract(pane);
-      float key = fract(sin(dot(id, vec2(12.9898, 78.233)) + floor(vPlace.x / 9.0) * 3.1) * 43758.5453);
-      vec3 look = normalize(vViewPosition); vec2 slide = (viewMatrix * vec4(abs(face.x) > abs(face.z) ? vec3(0, 0, 1) : vec3(1, 0, 0), 0.0)).xyz.xy * look.xy * 0.16;
-      vec2 inner = f + slide; float frame = step(0.1, f.x) * step(f.x, 0.9) * step(0.14, f.y) * step(f.y, 0.88);
-      float room = step(0.16, inner.x) * step(inner.x, 0.84) * step(0.2, inner.y) * step(inner.y, 0.82);
-      float on = step(0.58, key); vec3 lampColor = key > 0.9 ? vec3(1.0, 0.25, 0.55) : key > 0.74 ? vec3(1.0, 0.72, 0.4) : vec3(0.35, 0.8, 1.0);
-      diffuseColor.rgb *= mix(1.0, 0.22, frame); roughnessFactor = mix(roughnessFactor, 0.08, frame);
-      totalEmissiveRadiance += lampColor * on * frame * mix(0.12, 0.95, room) * (0.55 + 0.45 * inner.y) * (0.5 + key);
+      float key = fract(sin(dot(id, vec2(12.9898, 78.233)) + floor(vPlace.x / 9.0) * 3.1) * 43758.5453); float kin = fract(key * 57.31);
+      vec3 ray = normalize(vPlace - cameraPosition); vec3 d = vec3((sideways ? ray.z : ray.x) / 0.75, ray.y / 1.15, abs(sideways ? ray.x : ray.z) / 1.5);
+      vec3 at = vec3((f - vec2(0.5, 0.51)) * vec2(2.5, 2.7), -1.0); vec3 inv = 1.0 / d; vec3 k = abs(inv) - at * inv; float reach = min(min(k.x, k.y), k.z); vec3 hit = at + d * reach;
+      vec3 shade = k.z < k.x && k.z < k.y ? vec3(0.7) : k.y < k.x ? (hit.y > 0.0 ? vec3(0.95) : vec3(0.22)) : vec3(0.42);
+      float deep = hit.z * 0.5 + 0.5; float lampSpot = hit.y > 0.95 ? smoothstep(0.55, 0.2, length(vec2(hit.x, hit.z))) * 4.0 : 0.0;
+      if (hit.z > 0.95) { float shelf = step(0.25 + 0.3 * kin, abs(hit.x - 0.4 + kin * 0.8)); shade *= mix(0.35, 1.0, max(shelf, step(-0.1 + kin * 0.6, hit.y))); }
+      float person = smoothstep(0.02, 0.0, length((vec2(hit.x - 0.6 + kin * 1.2, hit.y + 0.12)) * vec2(1.0, 0.85)) - 0.13) + step(abs(hit.x - 0.6 + kin * 1.2), 0.2) * step(hit.y, -0.24);
+      if (hit.z > 0.95 && key > 0.86) shade *= 1.0 - 0.9 * min(1.0, person);
+      float frame = smoothstep(0.09, 0.1, f.x) * smoothstep(0.91, 0.9, f.x) * smoothstep(0.13, 0.14, f.y) * smoothstep(0.89, 0.88, f.y) * (1.0 - step(abs(f.x - 0.5), 0.018));
+      float on = step(0.52, key) * smoothstep(0.03, 0.07, vColor.g); vec3 lampColor = key > 0.93 ? vec3(1.0, 0.25, 0.55) : key > 0.72 ? vec3(1.0, 0.68, 0.36) : key > 0.62 ? vec3(0.35, 0.72, 1.0) : vec3(0.85, 0.92, 1.0);
+      float blind = step(0.8 - 0.62 * fract(kin * 13.7), f.y) * step(0.45, fract(kin * 5.3)); shade = mix(shade, vec3(0.5) * (0.6 + 0.4 * step(0.5, fract(f.y * 26.0))), blind);
+      diffuseColor.rgb *= mix(1.0, 0.12, frame); roughnessFactor = mix(roughnessFactor, 0.06, frame);
+      totalEmissiveRadiance += lampColor * (shade + lampSpot) * frame * (on * (1.05 - deep * 0.5) + 0.025) * (0.35 + 0.5 * key);
     }`,
 }
 
@@ -319,6 +336,7 @@ export function surface(name: Surface): THREE.Material {
 
 export function makeSurface(name: Surface): THREE.Material {
   if (name === 'glow') return new THREE.MeshBasicMaterial({ vertexColors: true, color: new THREE.Color(2.6, 2.6, 2.6), toneMapped: true })
+  if (name === 'pane') return new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.1 })
   const maps_ = maps.get(name === 'facade' ? 'panel' : name === 'banner' ? 'cloth' : name)
   const metal = name === 'steel' || name === 'mail' || name === 'brass'
   const prop = isProp(name)

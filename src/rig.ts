@@ -154,7 +154,7 @@ export class Rig {
   constructor(private look: Look) {
     const build = BUILD[look.kind]
     const scale = look.size ?? build.scale
-    const bulk = build.bulk
+    const bulk = look.kind === 'villager' ? (look.gown ? 0.83 : 0.91) : build.bulk
     this.scale = scale
     this.fire = { hex: FIRES[look.theme ?? 'none'], mat: 'glow' }
     for (const j of BONES) {
@@ -225,7 +225,7 @@ export class Rig {
       const mesh = new THREE.Mesh(p.geometry, m)
       mesh.castShadow = mesh.receiveShadow = true
       mesh.userData.shared = true
-      mesh.scale.setScalar(1.07)
+      mesh.scale.setScalar(1.1)
       this.joints.head.add(mesh)
     }
   }
@@ -387,8 +387,17 @@ export class Rig {
         b.box(brass, 0.007, 0.058, 0.01, { p: [0.012, 0.395, 0.273], r: [0, 0, -0.5] })
         b.box(brass, 0.007, 0.042, 0.01, { p: [-0.014, 0.36, 0.273], r: [0, 0, 1.1] })
       } else if (kind === 'villager') {
-        b.lathe(cloth, [[0.165, -0.02], [0.17, 0.12], [0.2, 0.28], [0.222, 0.42], [0.21, 0.51], [0.1, 0.58]], { seg: 24, s: [1, 1, 0.8] })
-        b.lathe({ hex: trimHex, mat: 'cloth' }, [[0.262, 0.37], [0.258, 0.42], [0.236, 0.51], [0.15, 0.59], [0.092, 0.622]], { seg: 24, s: [1, 1, 0.85] })
+        b.lathe(cloth, [[0.17, -0.02], [0.176, 0.12], [0.206, 0.28], [0.228, 0.42], [0.214, 0.51], [0.1, 0.58]], { seg: 32, s: [w, 1, 0.8 * w] })
+        b.lathe({ hex: trimHex, mat: 'cloth' }, [[0.272, 0.36], [0.268, 0.42], [0.242, 0.51], [0.15, 0.59], [0.09, 0.625]], {
+          seg: 64, s: [w, 1, 0.86 * w],
+          shape: (v) => {
+            const a = Math.atan2(v.x, v.z)
+            const f = 1 + (Math.sin(a * 9 + 0.6) * 0.035 + Math.sin(a * 17) * 0.018) * Math.min(1, Math.max(0, (0.58 - v.y) / 0.16))
+            v.x *= f
+            v.z *= f
+            v.y += Math.sin(a * 9 + 0.6) * 0.012 * Math.min(1, Math.max(0, (0.46 - v.y) / 0.08))
+          },
+        })
       }
     })
 

@@ -37,7 +37,7 @@ export function grassField(count: number, mask: THREE.Texture, focus: { value: T
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, { wind: AIR.time, force: AIR.force, uSnow: AIR.snow, focus, mask: { value: mask }, winter: { value: winter ? 1 : 0 } })
     s.vertexShader = s.vertexShader
-      .replace('void main() {', `attribute vec4 tuft; uniform float wind, force, winter; uniform vec3 focus; uniform sampler2D mask; varying float vTall; varying float vTone;
+      .replace('void main() {', `attribute vec4 tuft; uniform float wind, force, winter, uSnow; uniform vec3 focus; uniform sampler2D mask; varying float vTall; varying float vTone;
         float vh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(vh(i), vh(i + vec2(1, 0)), f.x), mix(vh(i + vec2(0, 1)), vh(i + vec2(1, 1)), f.x), f.y); }
         void main() {
@@ -51,7 +51,7 @@ export function grassField(count: number, mask: THREE.Texture, focus: { value: T
         float flowers = step(0.9, pickOne) * step(0.42, vn(cell * 0.16 + 30.0)) * (1.0 - winter);`)
       .replace('#include <uv_vertex>', '#include <uv_vertex>\n vMapUv = vec2((column + mix(uv.x, 1.0 - uv.x, step(0.5, fract(tuft.w * 91.0)))) * 0.25, 0.125 * (1.0 - flowers) + uv.y * 0.125 + 0.0008);')
       .replace('#include <begin_vertex>', `float ca = cos(tuft.w * 6.28), sa = sin(tuft.w * 6.28);
-        vec3 transformed = position * vec3(1.05, 0.52, 1.05); transformed.xz = mat2(ca, sa, -sa, ca) * transformed.xz; transformed *= size;
+        vec3 transformed = position * vec3(1.05, 0.52 * (1.0 - uSnow * 0.4), 1.05); transformed.xz = mat2(ca, sa, -sa, ca) * transformed.xz; transformed *= size;
         vec3 wp = vec3(cell.x, 0.0, cell.y);
         ${SWAY}
         transformed.xz += vec2(0.13, 0.07) * gust * vTall * vTall * size;
@@ -63,10 +63,10 @@ export function grassField(count: number, mask: THREE.Texture, focus: { value: T
       .replace('#include <alphatest_fragment>', `${LEVEL.replace('SHARP', '0.1')}
         diffuseColor.a *= smoothstep(-0.02, 0.2, vTall + sin(vMapUv.x * 210.0) * 0.06);
         #include <alphatest_fragment>
-        vec3 lush = mix(vec3(0.72, 1.0, 0.42), vec3(1.2, 1.12, 0.74), smoothstep(0.3, 0.75, vTone));
+        vec3 lush = mix(vec3(0.94, 1.18, 0.56), vec3(1.16, 1.08, 0.74), smoothstep(0.3, 0.75, vTone));
         diffuseColor.rgb *= mix(lush, vec3(0.72, 0.74, 0.76), winter) * mix(0.62, 1.2, smoothstep(0.0, 0.6, vTall));
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.82, 0.88, 0.97), uSnow * smoothstep(0.1, 0.9, vTall) * 0.8);`)
-      .replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0')
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.82, 0.88, 0.97), uSnow * (0.4 + 0.5 * smoothstep(0.0, 0.7, vTall)));`)
+      .replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0'))
       .replace('#include <opaque_fragment>', THROUGH)
   }
   const mesh = new THREE.Mesh(g, m)

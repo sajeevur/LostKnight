@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { AIR } from './materials'
 
 export interface Flame { x: number; y: number; z: number; s: number; blue?: boolean }
 
@@ -132,7 +133,7 @@ export class Fires {
       const flick = 0.78 + 0.13 * Math.sin(t * 11 + seed) + 0.09 * Math.sin(t * 23.7 + seed * 3) + 0.08 * Math.sin(t * 5.3 + seed)
       light.color.setHex(f.s.blue ? 0x5ab8ff : 0xff8a3a)
       light.position.set(f.s.x + Math.sin(t * 9 + seed) * 0.05, f.s.y + f.s.s * 0.9, f.s.z + Math.cos(t * 8 + seed) * 0.05)
-      light.intensity = flick * (12 + f.s.s * 34)
+      light.intensity = flick * (7 + f.s.s * 22) * (1 - AIR.snow.value * 0.35)
     })
   }
 
