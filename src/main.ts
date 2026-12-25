@@ -3,7 +3,7 @@ import { Audio } from './audio'
 import { Game } from './game'
 import { Input } from './input'
 import { ENDINGS, LEVELS } from './levels'
-import { loadHeads, useReducedTextures } from './assets'
+import { loadHeads, loadShapes, useReducedTextures } from './assets'
 import { bakeSteps } from './materials'
 import { rateWarning, refreshRate } from './screen'
 import { loadSave, loadSettings, storeSettings } from './save'
@@ -23,7 +23,7 @@ async function start(): Promise<void> {
   const bar = $('#loading i')
   const steps = bakeSteps()
   useReducedTextures(tier() === 'low')
-  const heads = loadHeads()
+  const heads = Promise.all([loadHeads(), loadShapes()])
   for (let i = 0; i < steps.length; i++) {
     steps[i]()
     bar.style.transform = `scaleX(${((i + 1) / (steps.length + 2)).toFixed(3)})`

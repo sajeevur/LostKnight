@@ -11,9 +11,9 @@ import type { World } from './world'
 export type Tier = 'low' | 'medium' | 'high'
 
 export const TIERS: Record<Tier, { ratio: number; shadow: number; grass: number; density: number; post: boolean; ao: boolean; rays: number; samples: number; flame: number }> = {
-  low: { ratio: 1, shadow: 1024, grass: 2500, density: 0.3, post: false, ao: false, rays: 0, samples: 0, flame: 8 },
-  medium: { ratio: 1.5, shadow: 1024, grass: 6500, density: 0.6, post: true, ao: false, rays: 14, samples: 2, flame: 12 },
-  high: { ratio: 2, shadow: 2048, grass: 16000, density: 1, post: true, ao: true, rays: 32, samples: 4, flame: 22 },
+  low: { ratio: 1, shadow: 1024, grass: 1700, density: 0.3, post: false, ao: false, rays: 0, samples: 0, flame: 8 },
+  medium: { ratio: 1.5, shadow: 1024, grass: 5200, density: 0.6, post: true, ao: false, rays: 14, samples: 2, flame: 12 },
+  high: { ratio: 2, shadow: 2048, grass: 11000, density: 1, post: true, ao: true, rays: 32, samples: 4, flame: 22 },
 }
 
 const GRADE = {
@@ -168,6 +168,8 @@ export class View {
     this.fill.groundColor.setHex(m.ground)
     this.fill.intensity = m.ambient * 0.9
     this.scene.fog = new THREE.FogExp2(m.fogColor, m.fog)
+    AIR.haze.value.setHex(m.fogColor)
+    AIR.murk.value = m.fog
     this.renderer.toneMappingExposure = m.exposure
     const sky = new THREE.Scene()
     const parent = world.skyDome.parent!
@@ -186,6 +188,8 @@ export class View {
     this.sun.intensity = m.sunPower * sun
     f.density = m.fog * fog
     f.color.setHex(m.fogColor).lerp(this.grey, (1 - sun) * 0.75).multiplyScalar(1 - cloud * 0.18 * (1 - sun)).lerp(this.white, flash * 0.35 + snow * 0.12)
+    AIR.haze.value.copy(f.color)
+    AIR.murk.value = f.density
     this.fill.intensity = m.ambient * (0.55 + sun * 0.35 + snow * 0.25) + flash * 1.6
     this.scene.environmentIntensity = m.ambient * (0.42 + sun * 0.58) + flash * 0.7
     this.glare = sun

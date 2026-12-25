@@ -1,14 +1,16 @@
 import * as THREE from 'three'
-import { SCANS, scan, type Maps, type Scan } from './assets'
+import { PROPS, propMaps, SCANS, scan, type Maps, type Prop, type Scan } from './assets'
 
 export type Surface =
-  | Scan | 'plain' | 'marble' | 'ice' | 'facade' | 'banner' | 'cloth' | 'leather' | 'steel' | 'mail' | 'brass' | 'skin' | 'glow'
+  | Scan | Prop | 'plain' | 'marble' | 'ice' | 'facade' | 'banner' | 'mail' | 'skin' | 'glow'
 
 export const AIR = {
   time: { value: 0 },
   force: { value: 0.2 },
   wet: { value: 0 },
   snow: { value: 0 },
+  haze: { value: new THREE.Color(0x8090a0) },
+  murk: { value: 0.006 },
 }
 
 const S = 512
@@ -157,13 +159,23 @@ THREE.ShaderChunk.normal_fragment_maps = THREE.ShaderChunk.normal_fragment_maps.
   #endif`,
 )
 THREE.ShaderChunk.roughnessmap_fragment = `${THREE.ShaderChunk.roughnessmap_fragment}
-#ifdef PACKED
+#if defined(PACKED) && !defined(METAL)
   roughnessFactor *= texture2D( normalMap, vNormalMapUv ).b;
 #endif`
+THREE.ShaderChunk.metalnessmap_fragment = `${THREE.ShaderChunk.metalnessmap_fragment}
+#ifdef METAL
+  float coded = texture2D( normalMap, vNormalMapUv ).b;
+  metalnessFactor = smoothstep(0.47, 0.53, coded);
+  roughnessFactor = roughness * clamp((coded - mix(0.02, 0.54, step(0.5, coded))) / 0.44, 0.05, 1.0);
+#endif`
 
-export async function prepareSurfaces(names: Scan[]): Promise<void> {
+const HELD: (Scan | Prop)[] = ['cloth', 'leather', 'steel', 'brass', 'shield', 'shieldrim', 'mace']
+const isProp = (n: Surface): n is Prop => (PROPS as readonly string[]).includes(n)
+
+export async function prepareSurfaces(wanted: (Scan | Prop)[]): Promise<void> {
+  const names = [...wanted, ...HELD]
   for (const [name, m] of maps) {
-    if (!(name in SCANS) || names.includes(name as Scan)) continue
+    if (!(name in SCANS || isProp(name)) || names.includes(name as Scan)) continue
     m.map.dispose()
     m.normalMap.dispose()
     maps.delete(name)
@@ -173,7 +185,7 @@ export async function prepareSurfaces(names: Scan[]): Promise<void> {
     }
   }
   await Promise.all(names.filter((n) => !maps.has(n)).map(async (n) => {
-    maps.set(n, await scan(n))
+    maps.set(n, isProp(n) ? await propMaps(n) : await scan(n))
   }))
 }
 
@@ -182,7 +194,6 @@ export function bakeSteps(): (() => void)[] {
   let B: Float32Array
   let C: Float32Array
   let V: Cells
-  let W: Cells
   const at = (f: Float32Array, x: number, y: number) => f[(y & M) * S + (x & M)]
   const grey = (o: Texel, v: number) => {
     o.r = o.g = o.b = v
@@ -198,7 +209,6 @@ export function bakeSteps(): (() => void)[] {
     () => {
       C = fbm(64, 3, 37)
       V = voronoi(12, 5)
-      W = voronoi(40, 8)
     },
     set('marble', 4, 1.2, (x, y, o) => {
       const vein = 1 - smooth(0, 0.05, Math.abs(at(A, x + Math.floor(at(B, x, y) * 60), y) - 0.5))
@@ -220,31 +230,6 @@ export function bakeSteps(): (() => void)[] {
       o.b = Math.min(1, v * 1.06)
       o.rough = 0.1 + frost * 0.5 + crack * 0.3
     }),
-    set('cloth', 0.3, 2.2, (x, y, o) => {
-      const wx = Math.sin((x / S) * Math.PI * 2 * 48)
-      const wy = Math.sin((y / S) * Math.PI * 2 * 48)
-      o.h = Math.max(wx * (((y >> 5) & 1) ? 1 : 0.4), wy * (((x >> 5) & 1) ? 1 : 0.4)) * 0.35 + at(B, x, y) * 0.5
-      grey(o, 0.72 + at(A, x, y) * 0.3 + (at(C, x, y) - 0.5) * 0.2)
-      o.rough = 0.92
-    }),
-    set('leather', 0.5, 3, (x, y, o) => {
-      const i = (y & M) * S + (x & M)
-      const e = smooth(0, 0.2, W.edge[i])
-      o.h = e * 0.6 + at(B, x, y) * 0.5
-      grey(o, 0.55 + e * 0.15 + (at(A, x, y) - 0.5) * 0.5 + 0.12)
-      o.rough = 0.5 + at(B, x, y) * 0.4
-    }),
-    set('steel', 0.55, 1.1, (x, y, o) => {
-      const dent = at(A, x, y)
-      const scratch = smooth(0.68, 0.8, at(C, x >> 2, y * 2)) * smooth(0.5, 0.7, at(B, x, y))
-      const grime = smooth(0.42, 0.85, at(B, x + 40, y + 200))
-      o.h = dent * 1.5 - scratch * 0.12
-      const v = 0.9 - grime * 0.16 + scratch * 0.03
-      o.r = v
-      o.g = v * (1 - grime * 0.03)
-      o.b = v * (1 - grime * 0.08)
-      o.rough = 0.2 + dent * 0.16 + grime * 0.3 + scratch * 0.1
-    }),
     set('mail', 0.16, 4, (x, y, o) => {
       const row = Math.floor(y / 32)
       const lx = ((x + (row & 1) * 16) & 31) - 16
@@ -254,14 +239,6 @@ export function bakeSteps(): (() => void)[] {
       o.h = ring * 1.4 + (lx > 0 ? ring * 0.3 : 0)
       grey(o, 0.22 + ring * 0.7)
       o.rough = 0.62 - ring * 0.25
-    }),
-    set('brass', 0.6, 1, (x, y, o) => {
-      const p = smooth(0.5, 0.75, at(B, x, y))
-      o.h = at(A, x, y)
-      o.r = 0.96 - p * 0.35
-      o.g = 0.96 - p * 0.3
-      o.b = 0.96 - p * 0.25
-      o.rough = 0.26 + p * 0.4 + at(A, x, y) * 0.12
     }),
     set('skin', 0.4, 0.6, (x, y, o) => {
       o.h = at(C, x, y) * 0.5
@@ -344,14 +321,15 @@ export function makeSurface(name: Surface): THREE.Material {
   if (name === 'glow') return new THREE.MeshBasicMaterial({ vertexColors: true, color: new THREE.Color(2.6, 2.6, 2.6), toneMapped: true })
   const maps_ = maps.get(name === 'facade' ? 'panel' : name === 'banner' ? 'cloth' : name)
   const metal = name === 'steel' || name === 'mail' || name === 'brass'
-  const cloth = name === 'cloth' || name === 'mail' || name === 'steel' || name === 'banner'
+  const prop = isProp(name)
+  const cloth = name === 'palm' || name === 'cloth' || name === 'mail' || name === 'steel' || name === 'banner'
   return new THREE.MeshStandardMaterial({
     vertexColors: true,
     metalness: metal ? (name === 'mail' ? 0.85 : 1) : name === 'panel' || name === 'facade' ? 0.45 : 0,
     roughness: name === 'plain' ? 0.8 : 1,
     side: cloth ? THREE.DoubleSide : THREE.FrontSide,
     ...(maps_ ?? {}),
-    ...(name in SCANS || name === 'facade' ? { defines: { STANDARD: '', PACKED: '' } } : {}),
+    ...(name in SCANS || name === 'facade' || name === 'banner' || prop ? { defines: { STANDARD: '', PACKED: '', ...(prop && name !== 'rocks' ? { METAL: '' } : {}) } } : {}),
   })
 }
 

@@ -3,6 +3,7 @@ import * as THREE from 'three'
 export const SCANS = {
   stone: 2.7, sandstone: 3, flagstone: 3, cobble: 2.3, plaster: 3, wood: 1.7, thatch: 2, slate: 2.2, bark: 1.3,
   dirt: 3, scorched: 3.6, grass: 2.6, rock: 4.2, sand: 4, snow: 4.2, panel: 3,
+  cloth: 0.95, leather: 0.45, steel: 0.9, brass: 0.7,
 } as const
 export type Scan = keyof typeof SCANS
 
@@ -16,6 +17,12 @@ const SKY_AZIMUTH: Record<SkyPhoto, number> = {
   kloppenheim_07: 216.1, qwantani_moonrise: 216.1, belfast_sunset: 218.6, kloppenheim_06: 218.6,
 }
 export const skyAzimuth = (s: SkyPhoto): number => SKY_AZIMUTH[s]
+
+export const LANDS = { alps: 30, desert: 27, snow: 27, koppie: 27 } as const
+export type LandPhoto = keyof typeof LANDS
+
+export const PROPS = ['barrel', 'crate', 'chest', 'bucket', 'basket', 'lantern', 'mace', 'door', 'pit', 'stump', 'log', 'cannon', 'palm', 'shield', 'shieldrim', 'rocks'] as const
+export type Prop = (typeof PROPS)[number]
 
 export interface Maps { map: THREE.Texture; normalMap: THREE.Texture; roughnessMap?: THREE.Texture }
 
@@ -71,6 +78,75 @@ export async function loadSky(name: SkyPhoto): Promise<void> {
 }
 
 export const sky = (name: SkyPhoto): THREE.Texture => skies.get(name)!
+
+const lands = new Map<LandPhoto, THREE.Texture>()
+
+export async function loadLand(name: LandPhoto): Promise<void> {
+  if (lands.has(name)) return
+  const t = await texture(`skies/land_${name}.webp`, false)
+  t.wrapT = THREE.ClampToEdgeWrapping
+  t.generateMipmaps = false
+  t.minFilter = THREE.LinearFilter
+  lands.set(name, t)
+}
+
+export const land = (name: LandPhoto): THREE.Texture => lands.get(name)!
+
+const shapes = new Map<string, THREE.BufferGeometry>()
+let twigs: { cards: Float32Array; middle: [number, number, number] } | null = null
+let plants: Record<'plants' | 'leaves', Maps> | null = null
+
+interface ShapeHeader { name: string; s: number; n: number; i: number; p: number; nr: number; uv: number; ix: number; mid?: [number, number, number] }
+
+export async function loadShapes(): Promise<void> {
+  const data = await (await fetch(`${ROOT}props/props.bin`)).arrayBuffer()
+  const size = new DataView(data).getUint32(0, true)
+  const base = 4 + size
+  for (const h of JSON.parse(new TextDecoder().decode(new Uint8Array(data, 4, size))) as ShapeHeader[]) {
+    if (h.mid) {
+      twigs = { cards: new Float32Array(data, base + h.p, h.n * 12), middle: h.mid }
+      continue
+    }
+    const p = new Int16Array(data, base + h.p, h.n * 4)
+    const nr = new Int8Array(data, base + h.nr, h.n * 4)
+    const uv = new Int16Array(data, base + h.uv, h.n * 2)
+    const position = new Float32Array(h.n * 3)
+    const normal = new Float32Array(h.n * 3)
+    const coords = new Float32Array(h.n * 2)
+    const long = h.name === 'branches' ? 3 : 1
+    for (let i = 0; i < h.n; i++) {
+      for (let k = 0; k < 3; k++) {
+        position[i * 3 + k] = (p[i * 4 + k] / 32767) * h.s
+        normal[i * 3 + k] = nr[i * 4 + k] / 127
+      }
+      coords[i * 2] = (uv[i * 2] / 16383) * long
+      coords[i * 2 + 1] = h.name === 'branches' || h.name === 'trunk' ? (uv[i * 2 + 1] / 16383) * (h.name === 'trunk' ? 2 : long) : 1 - uv[i * 2 + 1] / 16383
+    }
+    const g = new THREE.BufferGeometry()
+    g.setAttribute('position', new THREE.BufferAttribute(position, 3))
+    g.setAttribute('normal', new THREE.BufferAttribute(normal, 3))
+    g.setAttribute('uv', new THREE.BufferAttribute(coords, 2))
+    g.setIndex(new THREE.BufferAttribute(new Uint16Array(data, base + h.ix, h.i), 1))
+    g.userData.mapped = true
+    shapes.set(h.name, g)
+  }
+  const flat = async (name: string): Promise<Maps> => {
+    const [map, normalMap] = await Promise.all([texture(`props/${name}_c.webp`, true, 0, reduced ? 1024 : 0), texture(`props/${name}_n.jpg`, false)])
+    map.wrapS = map.wrapT = normalMap.wrapS = normalMap.wrapT = THREE.ClampToEdgeWrapping
+    return { map, normalMap }
+  }
+  plants = { plants: await flat('plants'), leaves: await flat('leaves') }
+}
+
+export const shape = (name: string): THREE.BufferGeometry => shapes.get(name)!
+export const twigCards = () => twigs!
+export const plantMaps = (name: 'plants' | 'leaves'): Maps => plants![name]
+
+export async function propMaps(name: Prop): Promise<Maps> {
+  const limit = reduced ? 512 : 0
+  const [map, normalMap] = await Promise.all([texture(`props/${name}_c.webp`, true, 0, limit), texture(`props/${name}_n.jpg`, false, 0, limit)])
+  return { map, normalMap }
+}
 
 export type HeadName = 'man' | 'elder' | 'woman'
 export interface HeadPart { geometry: THREE.BufferGeometry; mat: 'face' | 'hair' | 'cloth'; color: THREE.Color; part: string }

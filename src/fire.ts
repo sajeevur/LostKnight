@@ -43,15 +43,15 @@ const FLAME_FRAGMENT = `uniform float time; varying vec3 vRay; varying vec3 vEye
       vec3 p = o + dir * t; float d = body(p);
       if (d > 0.0) {
         float heat = clamp(d * 1.5 - p.y * 0.26, 0.0, 1.0);
-        vec3 warm = mix(vec3(0.75, 0.07, 0.01), vec3(1.0, 0.34, 0.04), smoothstep(0.05, 0.4, heat));
-        warm = mix(warm, vec3(1.0, 0.78, 0.32), smoothstep(0.4, 0.85, heat));
+        vec3 warm = mix(vec3(0.55, 0.035, 0.003), vec3(1.0, 0.24, 0.018), smoothstep(0.04, 0.42, heat));
+        warm = mix(warm, vec3(1.0, 0.56, 0.12), smoothstep(0.46, 1.0, heat));
         vec3 cold = mix(vec3(0.01, 0.1, 0.62), vec3(0.16, 0.62, 1.0), smoothstep(0.2, 0.95, heat));
-        col += mix(warm, cold, vBlue) * d * stepv * (2.2 + heat * 5.0); solid += d * stepv * 1.9;
+        col += mix(warm, cold, vBlue) * d * stepv * (1.9 + heat * 3.4); solid += d * stepv * 1.7;
       }
       t += stepv;
     }
     if (solid < 0.01) discard;
-    gl_FragColor = vec4(col * 0.62, min(0.9, solid));
+    col = col / (1.0 + dot(col, vec3(0.3, 0.12, 0.05))); gl_FragColor = vec4(col * 1.05, min(0.86, solid));
   }`
 
 const SMOKE_VERTEX = `attribute vec4 spot; attribute vec3 seed; uniform float time, wind; varying vec2 q; varying float a; varying float hot; varying float turn;
@@ -68,7 +68,7 @@ const SMOKE_FRAGMENT = `uniform vec3 tone; uniform float time; varying vec2 q; v
 const EMBER_VERTEX = `attribute vec4 spot; attribute vec3 seed; uniform float time, wind; varying float a; varying vec2 q;
   void main(){ float life = fract(time * (0.35 + seed.x * 0.4) + seed.y); float s = spot.w; q = position.xy;
     vec3 p = spot.xyz + vec3((seed.x - 0.5) * 0.5 * s + sin(time * 3.0 + seed.z * 40.0) * 0.18 * s * life + wind * life * 1.6, s * (0.5 + life * 3.6), (seed.z - 0.5) * 0.5 * s + cos(time * 2.6 + seed.x * 40.0) * 0.18 * s * life);
-    a = (1.0 - life) * step(0.35, s); vec4 v = viewMatrix * vec4(p, 1.0); v.xy += position.xy * 0.032; gl_Position = projectionMatrix * v; }`
+    a = (1.0 - life) * step(0.35, s); vec4 v = viewMatrix * vec4(p, 1.0); v.xy += position.xy * (0.012 + seed.z * 0.014); gl_Position = projectionMatrix * v; }`
 
 export class Fires {
   readonly group = new THREE.Group()
@@ -85,7 +85,7 @@ export class Fires {
       this.add(spots, 1, { vertexShader: FLAME_VERTEX, fragmentShader: FLAME_FRAGMENT, defines: { STEPS: steps }, uniforms: this.clock, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor }, 4)
       this.add(spots.filter((s) => s.s > 0.3), 9, {
         vertexShader: EMBER_VERTEX, uniforms: this.clock, blending: THREE.AdditiveBlending,
-        fragmentShader: 'varying float a; varying vec2 q; void main(){ gl_FragColor = vec4(vec3(4.5, 1.5, 0.35), smoothstep(0.5, 0.0, length(q)) * a); }',
+        fragmentShader: 'varying float a; varying vec2 q; void main(){ gl_FragColor = vec4(vec3(2.6, 0.72, 0.1), smoothstep(0.5, 0.0, length(q)) * a); }',
       }, 6)
     }
     const smoky = spots.filter((s) => s.s > 0.3).concat(smokes)

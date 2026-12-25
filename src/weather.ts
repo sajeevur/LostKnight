@@ -34,7 +34,7 @@ const VERTEX = `attribute vec4 seed; uniform float time, amount, across, along; 
     vec3 dir = kind == 0 ? normalize((viewMatrix * vec4(drift, 0.0)).xyz) : vec3(sin(time * (1.0 + seed.w * 3.0) + seed.x * 30.0), cos(time * 2.0 + seed.y * 30.0), 0.0);
     vec3 side = normalize(cross(dir, vec3(0.0, 0.0, 1.0)) + 0.0001);
     if (kind == 2) side *= 0.3 + 0.7 * abs(sin(time * 5.0 + seed.y * 50.0));
-    v.xyz += dir * position.y * along + side * position.x * across;
+    v.xyz += dir * position.y * along + side * position.x * across * (kind == 0 ? min(1.0, -v.z / 4.5) : 1.0);
     fade = step(seed.w, amount) * smoothstep(0.5, 2.0, -v.z) * step(0.0, p.y);
     gl_Position = projectionMatrix * v;
   }`
@@ -42,9 +42,11 @@ const FRAGMENT = `uniform vec3 color; uniform float alpha; uniform int kind; var
   void main(){ float a = fade * alpha;
     if (kind == 0) a *= (1.0 - abs(q.x) * 2.0) * smoothstep(-0.5, 0.4, q.y);
     else if (kind == 1) a *= smoothstep(0.5, 0.1, length(q));
-    else if (abs(q.x) > 0.5 - q.y * q.y * 1.8) discard;
+    vec3 c = color;
+    if (kind == 2) { float w = 0.42 * sin(clamp(q.y + 0.5, 0.0, 1.0) * 3.14159) * (0.75 + 0.35 * q.y) + 0.03 * sin(q.y * 60.0); if (abs(q.x) > w) discard;
+      float vein = smoothstep(0.03, 0.0, abs(q.x)) + smoothstep(0.05, 0.0, abs(fract(q.y * 6.0 + abs(q.x) * 2.2) - 0.5)) * 0.45; c = mix(color * vec3(1.25, 1.35, 0.7), color * vec3(0.7, 0.42, 0.3), tone) * (0.62 + q.x * 0.7 + vein * 0.22); }
     if (a < 0.01) discard;
-    gl_FragColor = vec4(color * (kind == 2 ? 0.55 + tone * 0.8 : 1.0), a); }`
+    gl_FragColor = vec4(c, a); }`
 
 class Fall {
   readonly mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>
@@ -108,14 +110,34 @@ class Splashes {
         vertexShader: `attribute vec3 seed; uniform float time; uniform vec3 focus; varying vec2 q; varying float life; varying float s;
           void main(){ q = uv - 0.5; s = seed.z; float t = time * 2.1 + seed.z * 9.0; life = fract(t);
           vec2 c = seed.xy * 20.0 + floor(t) * vec2(7.31, 3.77); c = mod(c - focus.xz, 20.0) - 10.0 + focus.xz;
-          gl_Position = projectionMatrix * viewMatrix * vec4(vec3(c.x, 0.045, c.y) + position * (0.08 + life * 0.42), 1.0); }`,
+          gl_Position = projectionMatrix * viewMatrix * vec4(vec3(c.x, 0.045, c.y) + position * (0.05 + life * 0.2 + s * 0.05), 1.0); }`,
         fragmentShader: `uniform float amount; varying vec2 q; varying float life; varying float s;
-          void main(){ float r = length(q) * 2.0; float a = smoothstep(0.65, 0.88, r) * smoothstep(1.0, 0.92, r) * (1.0 - life) * 0.5 * step(s, amount);
+          void main(){ float r = length(q) * 2.0; float a = smoothstep(0.55, 0.85, r) * smoothstep(1.0, 0.85, r) * (1.0 - life) * (1.0 - life) * 0.34 * step(s, amount) * (0.55 + 0.45 * sin(atan(q.y, q.x) * 2.0 + s * 30.0));
           if (a < 0.01) discard; gl_FragColor = vec4(0.75, 0.84, 0.95, a); }`,
         transparent: true, depthWrite: false,
       }),
     )
     this.mesh.frustumCulled = false
+    const crown = new THREE.InstancedBufferGeometry()
+    const card = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0)
+    crown.setAttribute('position', card.getAttribute('position'))
+    crown.setIndex(card.getIndex())
+    crown.setAttribute('seed', g.getAttribute('seed'))
+    crown.instanceCount = count
+    const drops = new THREE.Mesh(crown, new THREE.ShaderMaterial({
+      uniforms: this.mesh.material.uniforms,
+      vertexShader: `attribute vec3 seed; uniform float time; uniform vec3 focus; varying vec2 q; varying float life; varying float s;
+        void main(){ q = position.xy; s = seed.z; float t = time * 2.1 + seed.z * 9.0; life = min(1.0, fract(t) * 2.4);
+        vec2 c = seed.xy * 20.0 + floor(t) * vec2(7.31, 3.77); c = mod(c - focus.xz, 20.0) - 10.0 + focus.xz;
+        vec4 v = viewMatrix * vec4(c.x, 0.03, c.y, 1.0); v.xy += position.xy * vec2(0.1, 0.13) * (0.6 + s * 0.7); gl_Position = projectionMatrix * v; }`,
+      fragmentShader: `uniform float amount; varying vec2 q; varying float life; varying float s;
+        void main(){ float a = 0.0; float h = life * (1.0 - life) * 4.0;
+          for (int i = 0; i < 5; i++) { float k = float(i); float side = (k - 2.0) * 0.19 + sin(s * 40.0 + k) * 0.05; vec2 c = vec2(side * (0.4 + life), h * (0.45 + 0.4 * fract(s * 17.0 + k * 0.37))); a += smoothstep(0.075, 0.02, length((q - c) * vec2(1.0, 0.75))); }
+          a *= (1.0 - life) * 0.6 * step(s, amount); if (a < 0.01) discard; gl_FragColor = vec4(0.78, 0.86, 0.95, a); }`,
+      transparent: true, depthWrite: false,
+    }))
+    drops.frustumCulled = false
+    this.mesh.add(drops)
   }
 
   update(dt: number, amount: number, focus: THREE.Vector3): void {

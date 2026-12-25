@@ -119,7 +119,7 @@ function ancient(w: World, b: Builder, flames: Flame[]): void {
   for (let i = 0; i < 26; i++) {
     const a = rand() * 6.28
     const d = 46 + rand() * 36
-    b.rock(SAND_ROCK, 2 + rand() * 3.5, { p: [Math.sin(a) * d, Math.min(Math.max(0, d - 44) * 0.34, 14), Math.cos(a) * d + 4] })
+    b.rock(SAND_ROCK, 1.6 + rand() * 3, { p: [Math.sin(a) * d, w.rim(Math.sin(a) * d, Math.cos(a) * d + 4) - 0.3, Math.cos(a) * d + 4] }, true)
   }
   for (const [x, z, s] of [[-70, -86, 46], [18, -112, 62], [92, -78, 38]]) {
     for (let k = 0; k < 9; k++) b.add(new THREE.CylinderGeometry(s * 0.72 * (1 - (k + 1) / 9.3), s * 0.72 * (1 - k / 9.3), s / 9, 4), { hex: 0xd9b27c, mat: 'sandstone' }, { p: [x, k * (s / 9) + s / 18 - 2, z], r: [0, Math.PI / 4, 0] })
@@ -155,7 +155,7 @@ function palms(w: World, rand: () => number): void {
     const x = (rand() < 0.5 ? -1 : 1) * (near ? 11.5 + rand() * 20 : 39 + rand() * 22)
     const z = near ? 2 + rand() * 50 : -30 + rand() * 90
     if (near && w.boxes.some((q) => x > q.x0 - 1 && x < q.x1 + 1 && z > q.z0 - 1 && z < q.z1 + 1)) continue
-    spots.push([x, near ? 0 : Math.min((Math.abs(x) - 37) * 0.34, 12) - 0.3, z])
+    spots.push([x, near ? 0 : w.rim(x, z) - 0.1, z])
     if (near) w.rounds.push({ x, z, r: 0.4 })
   }
   scatter(w, b, spots, rand)
@@ -208,8 +208,8 @@ function frozen(w: World, b: Builder, flames: Flame[]): void {
   for (let i = 0; i < 30; i++) {
     const a = rand() * 6.28
     const d = 47 + rand() * 32
-    const y = Math.min(Math.max(0, d - 44) * 0.34, 15)
-    b.rock(COLD_ROCK, 2 + rand() * 4, { p: [Math.sin(a) * d, y, Math.cos(a) * d + 4] })
+    const y = w.rim(Math.sin(a) * d, Math.cos(a) * d + 4)
+    b.rock(COLD_ROCK, 1.6 + rand() * 3, { p: [Math.sin(a) * d, y - 0.3, Math.cos(a) * d + 4] }, true)
     shard(b, Math.sin(a) * d + 3, y - 1, Math.cos(a) * d, 5 + rand() * 9, 1 + rand() * 1.4, [(rand() - 0.5) * 0.5, 0, (rand() - 0.5) * 0.5], DEEP_ICE)
   }
 

@@ -1,8 +1,8 @@
 import * as THREE from 'three'
 import { head, type HeadName } from './assets'
 import { Cape } from './cloth'
-import { Builder, damp, type Paint } from './geo'
-import { characterMaterial, hairMaterial, mapsOf, skinMaterial, type CharacterUniforms, type Surface } from './materials'
+import { Builder, damp, type Paint, type Vec } from './geo'
+import { characterMaterial, hairMaterial, mapsOf, pack, skinMaterial, type CharacterUniforms, type Surface } from './materials'
 
 export type Joint =
   | 'hips' | 'torso' | 'head'
@@ -208,7 +208,7 @@ export class Rig {
     if (look.theme) this.uniforms.rim.value.setHex(({ gold: 0x5a4420, ice: 0x3a78a8, chrome: 0x7a2a58, stone: 0x4a3a20 })[look.theme])
     else if (look.kind === 'warden') this.uniforms.rim.value.setHex(0x9a4a28)
     else if (look.kind !== 'knight' && look.kind !== 'villager') this.uniforms.rim.value.setHex(0x5a2a2a)
-    if (look.kind === 'knight') this.cape = new Cape(look.cloth, 0x5d1f24, 0.62, 1.16, false, scale)
+    if (look.kind === 'knight') this.cape = new Cape(look.cloth, 0x5d1f24, 0.7, 1.16, false, scale)
     if (look.kind === 'warden') this.cape = new Cape(look.cloth, look.theme === 'ice' ? 0x1a3a5c : look.theme === 'chrome' ? 0x3a1030 : 0x3b0d18, 0.74, 1.26, true, scale)
   }
 
@@ -219,7 +219,8 @@ export class Rig {
       const tint = p.part === 'hair' && this.look.hair ? new THREE.Color(this.look.hair) : p.color
       const m = p.mat === 'face' ? skinMaterial(h, this.look.skin ?? 0xffffff)
         : p.mat === 'hair' ? hairMaterial(tint)
-          : new THREE.MeshStandardMaterial({ color: this.look.veil ?? p.color, side: THREE.DoubleSide, roughness: 0.95, ...mapsOf('cloth') })
+          : new THREE.MeshStandardMaterial({ color: this.look.veil ?? p.color, side: THREE.DoubleSide, roughness: 1, ...mapsOf('cloth') })
+      if (p.mat === 'cloth') pack(m)
       this.extras.push(m)
       const mesh = new THREE.Mesh(p.geometry, m)
       mesh.castShadow = mesh.receiveShadow = true
@@ -286,15 +287,17 @@ export class Rig {
         b.box(leather, 0.07, 0.09, 0.05, { p: [0.13 * w, 0, 0.09 * w], r: [0, 0.6, 0], round: 0.015 })
         b.tube(leather, [[-0.15 * w, 0.05, 0.02], [-0.21 * w, -0.2, -0.06], [-0.24 * w, -0.46, -0.16]], 0.022, { taper: 0.5 })
       }
-      if (this.look.gown) {
-        b.lathe(cloth, [[0.17, 0.1], [0.2, -0.1], [0.27, -0.45], [0.35, -0.86]], {
-          seg: 36, s: [1, 1, 0.85],
+      if (kind === 'villager') {
+        const long = !!this.look.gown
+        b.lathe(cloth, long ? [[0.17, 0.1], [0.19, -0.04], [0.235, -0.36], [0.33, -0.9]] : [[0.165, 0.1], [0.19, -0.02], [0.225, -0.2], [0.262, -0.46]], {
+          seg: 84, fine: 22, s: [1, 1, 0.86],
           shape: (v) => {
-            const k = Math.min(1, Math.max(0, (0.1 - v.y) / 0.9))
+            const k = Math.min(1, Math.max(0, (0.06 - v.y) / (long ? 0.8 : 0.48)))
             const a = Math.atan2(v.x, v.z)
-            const f = 1 + Math.sin(a * 9) * 0.07 * k
+            const f = 1 + (Math.sin(a * 11 + Math.sin(v.y * 3) * 0.7) * 0.075 + Math.sin(a * 19 + 1.3) * 0.035) * Math.sqrt(k)
             v.x *= f
             v.z *= f
+            if (k > 0.97) v.y += Math.sin(a * 11) * 0.008
           },
         })
       }
@@ -303,7 +306,7 @@ export class Rig {
     const fold = (v: THREE.Vector3) => {
       v.z += Math.sin(v.x * 34) * 0.012
     }
-    if (kind !== 'villager' || !this.look.gown) {
+    if (kind !== 'villager') {
       for (const [top, low, dir] of [['front', 'frontLow', 1], ['back', 'backLow', -1]] as const) {
         if (dir < 0 && (kind === 'knight' || kind === 'warden')) continue
         const wide = (kind === 'archer' ? 0.32 : 0.27) * w
@@ -617,15 +620,18 @@ export class Rig {
         b.cyl(m.brass, 0.022, 0.022, 0.02, 16, { p: [s * 0.138, 0.16, 0], r: [0, 0, Math.PI / 2] })
       }
       b.lathe(m.mail, [[0.15, -0.09], [0.125, -0.02], [0.105, 0.03]], { seg: 24 })
-      const plume = { hex: this.look.gilded ? 0xf2ead8 : 0xb3272e, mat: 'cloth' } as const
-      for (let i = 0; i < 26; i++) {
-        const t = i / 25
-        const s = ((i * 7) % 5) / 4 - 0.5
-        const len = 0.2 + Math.sin(t * Math.PI) * 0.2
-        const z = 0.05 - t * 0.17
-        const y = 0.315 - Math.max(0, t - 0.3) * 0.12
-        b.tube(plume, [[0, y, z], [s * 0.04, y + 0.12 + (1 - t) * 0.05, z - 0.05], [s * 0.09, y + 0.1 - t * 0.06, z - len * 0.7], [s * 0.1, y - 0.06 - t * 0.1, z - len]], 0.021, { taper: 0.25, sides: 5, steps: 8, vary: 0.2 })
+      const plume = { hex: this.look.gilded ? 0xf2ead8 : 0x9c1f27, mat: 'cloth' } as const
+      for (let i = 0; i < 118; i++) {
+        const t = ((i * 0.618) % 1)
+        const s = (((i * 7919) % 97) / 97 - 0.5) * 2
+        const q = ((i * 5113) % 89) / 89
+        const z = 0.075 - t * 0.215
+        const y = 0.318 - Math.max(0, t - 0.35) * 0.13
+        const lift = 0.085 + (1 - t) * 0.045 + q * 0.03
+        const len = 0.17 + Math.sin(Math.min(1, t * 1.25) * Math.PI) * 0.06 + q * 0.1
+        b.tube(plume, [[s * 0.006, y - 0.01, z], [s * 0.02, y + lift, z - 0.02 - t * 0.02], [s * 0.042, y + lift * 0.86 - q * 0.02, z - len * 0.55], [s * 0.058, y - 0.05 - q * 0.05 - t * 0.05, z - len * 0.95], [s * 0.062, y - 0.15 - q * 0.09 - t * 0.04, z - len]], 0.0075, { taper: 0.3, sides: 3, steps: 9, vary: 0.42 })
       }
+      b.lathe(m.brass, [[0.012, 0.3], [0.02, 0.315], [0.012, 0.332]], { seg: 14, p: [0, 0, -0.02], s: [1, 1, 4.6] })
       return
     }
     if (kind === 'swordsman') {
@@ -700,6 +706,10 @@ export class Rig {
         else for (const s of [-1, 1]) b.box({ hex: 0x9aa3ad, mat: 'steel' }, 0.002, 0.012, L * 0.66, { p: [s * 0.0104, 0, 0.12 + L * 0.34] })
         this.base.position.z = 0.25
         this.tip.position.z = 0.2 + L
+      } else if (kind === 'brute' && !this.look.theme) {
+        b.model('mace', { p: [0, 0, 0.42], r: [X, 0, 0], s: [2.5, 2.15, 2.5], vary: 0 }, 0xb8b4b8)
+        this.base.position.z = 0.6
+        this.tip.position.z = 1.05
       } else if (kind === 'brute') {
         b.cyl(wood, 0.019, 0.022, 1.25, 10, { p: [0, 0, 0.34], r: [X, 0, 0] })
         for (const z of [-0.26, 0.2, 0.72]) b.cyl(m.brass, 0.026, 0.026, 0.05, 12, { p: [0, 0, z], r: [X, 0, 0] })
@@ -719,37 +729,22 @@ export class Rig {
         b.cyl(m.leather, 0.024, 0.024, 0.13, 10, { p: [0, -0.335, 0], r: [X, 0, 0] })
         b.tube(0xd8d0c0, [[0, -0.33, -0.62], [0, -0.2, 0], [0, -0.33, 0.62]], 0.0025, { sides: 4, steps: 2 })
       }
-      if (kind === 'knight' || kind === 'brute') {
-        const wide = kind === 'brute' ? 0.31 * w : 0.27
-        const tall = kind === 'brute' ? 0.56 : 0.36
-        const curve = (v: THREE.Vector3) => {
-          if (kind === 'knight' && v.y < 0) v.x *= Math.sqrt(Math.max(0, 1 - (v.y / -(tall + 0.001)) ** 2.4))
-          v.z -= (v.x * v.x) * 0.85
-        }
-        const put = { p: [0.085, -0.16, 0] as [number, number, number], r: [0, X, 0] as [number, number, number] }
+      if (kind === 'knight' || (kind === 'brute' && !this.look.theme)) {
+        const k = kind === 'knight' ? 0.82 : 1.02
+        const put = { p: [kind === 'knight' ? 0.115 : 0.15, kind === 'knight' ? -0.2 : -0.12, 0.03] as Vec, r: [0, X, 0.05] as Vec, s: [k, k, k] as Vec, vary: 0 }
+        const tone = this.look.gilded ? 0xfff0d2 : kind === 'knight' ? 0xf4f0ea : 0x6e5a56
+        b.model('shield', put, tone).model('shieldrim', put, this.look.gilded ? 0xffd48a : kind === 'knight' ? 0xffffff : 0x8a8488)
+      } else if (kind === 'brute') {
+        const wide = 0.31 * w
+        const tall = 0.56
+        const put = { p: [0.085, -0.16, 0] as Vec, r: [0, X, 0] as Vec }
         const sheet = (paint: Paint, sx: number, sy: number, depth: number, off: number) =>
-          b.add(new THREE.BoxGeometry(wide * 2 * sx, (tall + (kind === 'knight' ? tall * 0.62 : tall)) * sy, depth, 18, 24, 1), paint, {
-            ...put,
-            shape: (v) => {
-              v.y -= kind === 'knight' ? tall * 0.19 : 0
-              curve(v)
-              v.z += off
-            },
-          })
+          b.add(new THREE.BoxGeometry(wide * 2 * sx, tall * 2 * sy, depth, 18, 24, 1), paint, { ...put, shape: (v) => { v.z += off - v.x * v.x * 0.85 } })
         sheet(m.steel, 1, 1, 0.022, 0)
-        sheet(kind === 'knight' ? { hex: this.look.cloth, mat: 'leather' } : m.cloth, 0.88, 0.9, 0.024, 0.004)
-        if (kind === 'knight') {
-          const e = (x: number, y: number): [number, number, number] => [0.105 - x * x * 0.85, -0.16 + y, -x]
-          b.cyl(m.brass, 0.002, 0.1, 0.13, 28, { p: e(0, 0.085), r: [Math.PI, 0, 0], s: [0.1, 1, 1] })
-          b.cyl(m.brass, 0.002, 0.1, 0.13, 28, { p: e(0, -0.04), s: [0.1, 1, 1] })
-          for (const y of [0.16, -0.115]) b.box(m.brass, 0.022, 0.024, 0.23, { p: e(0, y), round: 0.006 })
-          b.ball(AQUA, 0.02, { p: [0.118, -0.137, 0] }, 12)
-          for (let i = 0; i < 7; i++) b.ball(m.brass, 0.012, { p: e(-0.225 + i * 0.075, 0.2) }, 8)
-        } else {
-          b.lathe(m.steel, [[0.13, 0], [0.12, 0.03], [0.07, 0.075], [0.001, 0.09]], { p: [0.1, -0.16, 0], r: [0, 0, -X], seg: 24 })
-          b.cyl(m.brass, 0.001, 0.03, 0.12, 8, { p: [0.23, -0.16, 0], r: [0, 0, -X] })
-          for (const y of [-0.62, 0.3]) for (let i = 0; i < 5; i++) b.ball(m.brass, 0.018, { p: [0.105 - ((i - 2) * 0.14) ** 2 * 0.85, y, (i - 2) * 0.14] }, 8)
-        }
+        sheet(m.cloth, 0.88, 0.9, 0.024, 0.004)
+        b.lathe(m.steel, [[0.13, 0], [0.12, 0.03], [0.07, 0.075], [0.001, 0.09]], { p: [0.1, -0.16, 0], r: [0, 0, -X], seg: 24 })
+        b.cyl(m.brass, 0.001, 0.03, 0.12, 8, { p: [0.23, -0.16, 0], r: [0, 0, -X] })
+        for (const y of [-0.62, 0.3]) for (let i = 0; i < 5; i++) b.ball(m.brass, 0.018, { p: [0.105 - ((i - 2) * 0.14) ** 2 * 0.85, y, (i - 2) * 0.14] }, 8)
       }
     })
   }

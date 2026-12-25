@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
+import { shape, type Prop } from './assets'
 import type { Surface } from './materials'
 
 export type Vec = [number, number, number]
@@ -70,8 +71,9 @@ export class Builder {
   add(source: THREE.BufferGeometry, paint: Paint, o: PartOptions = {}, wrap = false): this {
     const hex = typeof paint === 'number' ? paint : paint.hex
     const mat = typeof paint === 'number' ? 'plain' : paint.mat
+    const mapped = !!source.userData.mapped
     const g = source.index ? source.toNonIndexed() : source.clone()
-    source.dispose()
+    if (!mapped) source.dispose()
     if (o.s) g.scale(...o.s)
     const p = g.getAttribute('position') as THREE.BufferAttribute
     if (o.noise) {
@@ -93,7 +95,7 @@ export class Builder {
       }
     }
     if (o.noise || o.shape) smoothNormals(g)
-    this.project(g, mat, wrap)
+    if (!mapped) this.project(g, mat, wrap)
     if (mat === 'banner') {
       g.computeBoundingBox()
       const { min, max } = g.boundingBox!
@@ -110,7 +112,7 @@ export class Builder {
     const shade = 1 + (this.rand() - 0.5) * 2 * (o.vary ?? 0.05)
     color.setHex(hex).multiplyScalar(shade)
     for (let i = 0; i < p.count; i++) {
-      const ground = this.grounded ? 0.55 + 0.45 * Math.min(1, Math.max(0, p.getY(i) / 0.9)) : 1
+      const ground = this.grounded && !mapped ? 0.55 + 0.45 * Math.min(1, Math.max(0, p.getY(i) / 0.9)) : 1
       colors[i * 3] = color.r * ground
       colors[i * 3 + 1] = color.g * ground
       colors[i * 3 + 2] = color.b * ground
@@ -245,8 +247,15 @@ export class Builder {
     return this.add(new THREE.TorusGeometry(r, t, 7, o.seg ?? 26, o.arc ?? Math.PI * 2), paint, o)
   }
 
-  rock(paint: Paint, radius: number, o: PartOptions = {}): this {
-    return this.add(new THREE.IcosahedronGeometry(radius, radius > 0.25 ? 2 : 1), paint, { noise: radius * 0.8, vary: 0.12, ...o })
+  rock(paint: Paint, radius: number, o: PartOptions = {}, far = false): this {
+    const k = Math.floor(this.rand() * 6)
+    const [x, y, z] = o.s ?? [1, 1, 1]
+    const turn: Vec = o.r ?? [(this.rand() - 0.5) * 0.7, this.rand() * 6.28, (this.rand() - 0.5) * 0.7]
+    return this.add(shape(`${far ? 'far' : 'rock'}${k}`), { hex: typeof paint === 'number' ? paint : paint.hex, mat: 'rocks' }, { vary: 0.12, ...o, r: turn, s: [x * radius, y * radius, z * radius] })
+  }
+
+  model(name: Prop, o: PartOptions = {}, hex = 0xffffff, part: string = name): this {
+    return this.add(shape(part), { hex, mat: name }, { vary: 0.06, ...o })
   }
 
   prism(paint: Paint, w: number, h: number, d: number, o: PartOptions = {}): this {
