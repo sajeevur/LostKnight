@@ -310,13 +310,13 @@ export class Audio {
     if (mood === 'boss' && i === 0) this.bell(t, 110, 0.3, this.music)
   }
 
-  private pluck(note: number, t: number, gain: number): void {
+  private pluck(note: number, t: number, gain: number, out: AudioNode = this.music): void {
     const c = this.ctx!
     const s = c.createBufferSource()
     s.buffer = this.strings[note]
     const g = c.createGain()
     g.gain.value = gain
-    s.connect(g).connect(this.music)
+    s.connect(g).connect(out)
     s.start(t)
   }
 
@@ -493,7 +493,7 @@ export class Audio {
         for (const [i, f] of [587, 740, 880, 1174].entries()) this.tone(f, f, t + 0.5 + i * 0.1, 1.2, 0.09, 'sine', out)
         return
       case 'select':
-        return this.pluck(7, t, 0.22)
+        return this.pluck(7, t, 0.075, this.dry)
     }
   }
 }
