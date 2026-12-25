@@ -36,10 +36,6 @@ android {
         }
     }
 
-    androidResources {
-        noCompress 'bin'
-    }
-
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
@@ -50,7 +46,7 @@ def web = tasks.register('copyGame', Sync) {
     from rootProject.file('../dist')
     into layout.projectDirectory.dir('src/main/assets')
     doFirst {
-        if (!rootProject.file('../dist/index.html').exists() || !rootProject.file('../dist/assets/props/props.bin').exists()) {
+        if (!rootProject.file('../dist/index.html').exists() || !rootProject.file('../dist/assets/props/props.json').exists()) {
             throw new GradleException('Run npm run build first')
         }
     }

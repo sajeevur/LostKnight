@@ -122,6 +122,7 @@ public class MainActivity extends Activity {
             if (path.endsWith(".html")) return "text/html";
             if (path.endsWith(".webp")) return "image/webp";
             if (path.endsWith(".jpg")) return "image/jpeg";
+            if (path.endsWith(".json")) return "application/json";
             return "application/octet-stream";
         }
     }
