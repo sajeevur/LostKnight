@@ -1,0 +1,745 @@
+import * as THREE from 'three'
+import { Cape } from './cloth'
+import { Builder, damp, type Paint } from './geo'
+import { characterMaterial, type CharacterUniforms, type Surface } from './materials'
+
+export type Joint =
+  | 'hips' | 'torso' | 'head'
+  | 'armR' | 'foreR' | 'hand' | 'armL' | 'foreL'
+  | 'legR' | 'shinR' | 'legL' | 'shinL'
+
+export type Pose = Partial<Record<Joint, [number, number, number]>> & { drop?: number; spin?: number }
+export type Clip = [number, Pose][]
+
+export type Kind = 'knight' | 'swordsman' | 'archer' | 'brute' | 'warden' | 'villager'
+
+export interface Look {
+  kind: Kind
+  cloth: number
+  trim?: number
+  hair?: number
+  beard?: boolean
+  skin?: number
+  gown?: boolean
+  gilded?: boolean
+}
+
+const JOINTS: Joint[] = ['hips', 'torso', 'head', 'armR', 'foreR', 'hand', 'armL', 'foreL', 'legR', 'shinR', 'legL', 'shinL']
+const TABS = ['front', 'frontLow', 'back', 'backLow'] as const
+const BONES = [...JOINTS, ...TABS]
+type Bone = Joint | (typeof TABS)[number]
+
+export const CLIPS: Record<string, Clip> = {
+  slashA: [
+    [0.3, { torso: [0.05, -0.8, 0], armR: [-1.4, -1.2, 0], foreR: [-0.7, 0, 0], hand: [0.5, 0, 0], armL: [-0.4, 0.3, 0], legL: [-0.4, 0, 0], legR: [0.35, 0, 0], drop: 0.06 }],
+    [0.55, { torso: [0.18, 0.75, 0], armR: [-1.45, 0.9, 0], foreR: [-0.05, 0, 0], hand: [1.35, 0, 0], armL: [0.5, 0.4, 0], legL: [-0.65, 0, 0], shinL: [0.6, 0, 0], legR: [0.55, 0, 0], drop: 0.12 }],
+    [1, { torso: [0.1, 0.5, 0], armR: [-1.0, 0.7, 0], foreR: [-0.4, 0, 0], hand: [0.9, 0, 0], drop: 0.05 }],
+  ],
+  slashB: [
+    [0.25, { torso: [0.05, 0.8, 0], armR: [-1.4, 1.1, 0], foreR: [-0.8, 0, 0], hand: [0.6, 0, 0], drop: 0.06 }],
+    [0.55, { torso: [0.15, -0.75, 0], armR: [-1.5, -1.3, 0], foreR: [-0.05, 0, 0], hand: [1.35, 0, 0], armL: [-0.5, 0, 0], legR: [-0.6, 0, 0], shinR: [0.6, 0, 0], legL: [0.5, 0, 0], drop: 0.12 }],
+    [1, { torso: [0.1, -0.4, 0], armR: [-1.0, -0.9, 0], foreR: [-0.4, 0, 0], hand: [0.8, 0, 0], drop: 0.05 }],
+  ],
+  spin: [
+    [0.25, { torso: [0.1, -0.7, 0], armR: [-1.4, -1.2, 0], foreR: [-0.4, 0, 0], hand: [1.1, 0, 0], drop: 0.14, spin: 0 }],
+    [0.65, { torso: [0.12, 0.3, 0], armR: [-1.5, -0.6, 0], foreR: [0, 0, 0], hand: [1.45, 0, 0], armL: [-0.6, 1.2, 0], legL: [-0.4, 0, 0], legR: [0.4, 0, 0], drop: 0.16, spin: 6.283 }],
+    [1, { torso: [0.1, 0.4, 0], armR: [-1.0, 0.4, 0], foreR: [-0.3, 0, 0], hand: [0.9, 0, 0], drop: 0.05, spin: 6.283 }],
+  ],
+  overhead: [
+    [0.45, { torso: [-0.25, -0.2, 0], armR: [-2.9, 0.1, 0], foreR: [-0.7, 0, 0], hand: [-0.3, 0, 0], armL: [-2.6, -0.4, 0], foreL: [-0.8, 0, 0], legL: [-0.5, 0, 0], shinL: [0.5, 0, 0], legR: [0.3, 0, 0], drop: 0 }],
+    [0.6, { torso: [0.6, 0.1, 0], armR: [-1.0, 0.2, 0], foreR: [-0.05, 0, 0], hand: [1.15, 0, 0], armL: [-0.9, -0.5, 0], foreL: [-0.3, 0, 0], legL: [-0.9, 0, 0], shinL: [0.9, 0, 0], legR: [0.7, 0, 0], drop: 0.24 }],
+    [1, { torso: [0.45, 0, 0], armR: [-0.8, 0.2, 0], foreR: [-0.2, 0, 0], hand: [1.0, 0, 0], drop: 0.18 }],
+  ],
+  bow: [
+    [0.45, { torso: [0, 0.9, 0], head: [0, -0.8, 0], armL: [-1.5, -0.8, 0], foreL: [0, 0, 0], armR: [-1.45, 0.5, 0], foreR: [-2.1, 0, 0] }],
+    [0.55, { torso: [0, 0.9, 0], head: [0, -0.8, 0], armL: [-1.5, -0.8, 0], foreL: [0, 0, 0], armR: [-1.3, -0.6, 0], foreR: [-1.2, 0, 0] }],
+    [1, { torso: [0, 0.4, 0], armL: [-0.8, -0.4, 0] }],
+  ],
+  cast: [
+    [0.4, { torso: [-0.1, 0, 0], armL: [-2.4, 0, 0], foreL: [-0.6, 0, 0], armR: [0.2, -0.3, 0], head: [-0.2, 0, 0] }],
+    [0.7, { torso: [0.12, 0.2, 0], armL: [-1.6, -0.2, 0], foreL: [0, 0, 0], armR: [0.3, -0.4, 0] }],
+    [1, { armL: [-0.8, 0, 0] }],
+  ],
+  roll: [
+    [0.2, { torso: [0.9, 0, 0], head: [0.6, 0, 0], armR: [-1.2, 0.4, 0], armL: [-1.2, -0.4, 0], foreR: [-1.4, 0, 0], foreL: [-1.4, 0, 0], legR: [-1.6, 0, 0], legL: [-1.6, 0, 0], shinR: [2, 0, 0], shinL: [2, 0, 0], drop: 0.5 }],
+    [1, { torso: [0.4, 0, 0], drop: 0.15 }],
+  ],
+}
+
+export const GUARD: Pose = {
+  torso: [0.12, 0.35, 0], armL: [-1.25, -0.75, 0], foreL: [-1.0, 0, 0], armR: [-0.5, -0.4, 0], foreR: [-0.9, 0, 0],
+  legL: [-0.45, 0, 0], shinL: [0.5, 0, 0], legR: [0.35, 0, 0], shinR: [0.2, 0, 0], drop: 0.1,
+}
+
+export const HURT: Pose = { torso: [-0.4, 0.3, 0], head: [-0.3, 0, 0], armR: [0.4, -0.6, 0], armL: [0.4, 0.6, 0], drop: 0.1 }
+export const KNEEL: Pose = { torso: [0.7, 0, 0], head: [0.5, 0, 0], legR: [0.2, 0, 0], shinR: [1.5, 0, 0], legL: [-1.4, 0, 0], shinL: [1.4, 0, 0], armR: [-0.4, 0, 0], drop: 0.45 }
+
+function ease(t: number): number {
+  return t * t * (3 - 2 * t)
+}
+
+export function sample(clip: Clip, t: number): Pose {
+  let prevT = 0
+  let prev: Pose = {}
+  for (const [time, pose] of clip) {
+    if (t <= time) {
+      const k = ease((t - prevT) / Math.max(1e-4, time - prevT))
+      const out: Pose = {}
+      for (const j of JOINTS) {
+        const a = prev[j] ?? [0, 0, 0]
+        const b = pose[j] ?? [0, 0, 0]
+        if (prev[j] || pose[j]) out[j] = [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k]
+      }
+      out.drop = (prev.drop ?? 0) + ((pose.drop ?? 0) - (prev.drop ?? 0)) * k
+      out.spin = (prev.spin ?? 0) + ((pose.spin ?? 0) - (prev.spin ?? 0)) * k
+      return out
+    }
+    prevT = time
+    prev = pose
+  }
+  return prev
+}
+
+const BUILD: Record<Kind, { scale: number; bulk: number }> = {
+  knight: { scale: 1.04, bulk: 1 },
+  swordsman: { scale: 1, bulk: 0.98 },
+  archer: { scale: 0.98, bulk: 0.88 },
+  brute: { scale: 1.2, bulk: 1.28 },
+  warden: { scale: 1.62, bulk: 1.12 },
+  villager: { scale: 0.96, bulk: 0.95 },
+}
+
+const EMBER = { hex: 0xff6a2a, mat: 'glow' } as const
+const AQUA = { hex: 0x6ff5e0, mat: 'glow' } as const
+const VOID: Paint = 0x050407
+
+export class Rig {
+  readonly root = new THREE.Group()
+  readonly body = new THREE.Group()
+  readonly joints = {} as Record<Bone, THREE.Bone>
+  readonly tip = new THREE.Object3D()
+  readonly base = new THREE.Object3D()
+  readonly scale: number
+  readonly uniforms: CharacterUniforms = {
+    dissolve: { value: 0 },
+    tint: { value: new THREE.Color(0) },
+    rim: { value: new THREE.Color(0x1a2730) },
+  }
+  stepped = false
+  private cape: Cape | null = null
+  private halo: THREE.Group | null = null
+  private hands: THREE.Object3D[] = []
+  private materials = new Map<Surface, THREE.Material>()
+  private phase = Math.random() * 6
+  private clock = Math.random() * 6
+  private flash = 0
+  private foot = false
+  private tint = new THREE.Color(0)
+  private glow = 0
+
+  constructor(private look: Look) {
+    const { scale, bulk } = BUILD[look.kind]
+    this.scale = scale
+    for (const j of BONES) {
+      const b = new THREE.Bone()
+      b.rotation.order = 'YXZ'
+      this.joints[j] = b
+    }
+    const J = this.joints
+    this.root.add(this.body)
+    this.body.add(J.hips)
+    J.hips.position.y = 0.95
+    J.hips.add(J.torso, J.legR, J.legL, J.front, J.back)
+    J.front.position.set(0, 0.04, 0.14 * bulk)
+    J.back.position.set(0, 0.04, -0.14 * bulk)
+    J.front.add(J.frontLow)
+    J.back.add(J.backLow)
+    J.frontLow.position.y = -0.24
+    J.backLow.position.y = -0.24
+    J.torso.add(J.head, J.armR, J.armL)
+    J.head.position.y = 0.585
+    const reach = (look.kind === 'villager' || look.kind === 'archer' ? 0.24 : 0.262) * bulk
+    J.armR.position.set(-reach, 0.49, 0)
+    J.armL.position.set(reach, 0.49, 0)
+    J.armR.add(J.foreR)
+    J.armL.add(J.foreL)
+    J.foreR.position.y = J.foreL.position.y = -0.3
+    J.foreR.add(J.hand)
+    J.hand.position.y = -0.33
+    J.legR.position.set(-0.115 * bulk, 0, 0)
+    J.legL.position.set(0.115 * bulk, 0, 0)
+    J.legR.add(J.shinR)
+    J.legL.add(J.shinL)
+    J.shinR.position.y = J.shinL.position.y = -0.45
+
+    this.root.updateMatrixWorld(true)
+    const b = new Builder(look.cloth & 255)
+    this.dress(b, bulk)
+    const skeleton = new THREE.Skeleton(BONES.map((j) => J[j]))
+    for (const [mat, g] of b.build()) {
+      const mesh = new THREE.SkinnedMesh(g, this.material(mat))
+      mesh.castShadow = mat !== 'glow'
+      mesh.receiveShadow = mat !== 'glow'
+      mesh.frustumCulled = false
+      this.root.add(mesh)
+      mesh.bind(skeleton, new THREE.Matrix4())
+    }
+    J.hand.add(this.base, this.tip)
+    this.root.scale.setScalar(scale)
+    if (look.kind === 'warden') this.addHalo()
+    if (look.kind === 'warden') this.uniforms.rim.value.setHex(0x9a4a28)
+    else if (look.kind !== 'knight' && look.kind !== 'villager') this.uniforms.rim.value.setHex(0x5a2a2a)
+    if (look.kind === 'knight') this.cape = new Cape(look.cloth, 0x5d1f24, 0.62, 1.16, false, scale)
+    if (look.kind === 'warden') this.cape = new Cape(look.cloth, 0x3b0d18, 0.74, 1.26, true, scale)
+  }
+
+  addTo(scene: THREE.Object3D): void {
+    scene.add(this.root)
+    if (this.cape) scene.add(this.cape.mesh)
+  }
+
+  private material(s: Surface): THREE.Material {
+    let m = this.materials.get(s)
+    if (!m) {
+      m = characterMaterial(s, this.uniforms)
+      this.materials.set(s, m)
+    }
+    return m
+  }
+
+  private dress(b: Builder, w: number): void {
+    const { kind, cloth: hue, gilded } = this.look
+    const at = (j: Bone, f: () => void) => {
+      b.bone = BONES.indexOf(j)
+      b.bind = this.joints[j].matrixWorld
+      f()
+    }
+    const idx = (j: Bone) => BONES.indexOf(j)
+    const plate = kind === 'knight' || kind === 'brute' || kind === 'warden'
+    const steelHex = { knight: gilded ? 0xe9edf2 : 0xc4ccd6, swordsman: 0x77747a, archer: 0x6b6870, brute: 0x59565f, warden: 0x3a3644, villager: 0x999999 }[kind]
+    const trimHex = this.look.trim ?? { knight: 0xe0a94a, swordsman: 0x8a5a2e, archer: 0x7a5230, brute: 0xa04a2c, warden: 0xf0b04a, villager: 0x8a6a3a }[kind]
+    const steel: Paint = { hex: steelHex, mat: 'steel' }
+    const brass: Paint = { hex: trimHex, mat: 'brass' }
+    const cloth: Paint = { hex: hue, mat: 'cloth' }
+    const dark: Paint = { hex: 0x2c2a30, mat: 'cloth' }
+    const mail: Paint = { hex: kind === 'knight' ? 0xa9b2bd : 0x8f8c94, mat: 'mail' }
+    const leather: Paint = { hex: 0x6a452a, mat: 'leather' }
+    const boot: Paint = { hex: 0x3b281b, mat: 'leather' }
+    const skin: Paint = { hex: this.look.skin ?? 0xc58f6c, mat: 'skin' }
+    const under = kind === 'villager' ? cloth : kind === 'archer' ? dark : mail
+
+    at('hips', () => {
+      b.lathe(under, [[0.15 * w, 0.16], [0.17 * w, 0.06], [0.185 * w, -0.04], [0.16 * w, -0.12], [0.06, -0.17]], { s: [1, 1, 0.78] })
+      b.lathe(leather, [[0.176 * w, 0.1], [0.186 * w, 0.08], [0.188 * w, 0.045], [0.18 * w, 0.03]], { s: [1, 1, 0.82] })
+      b.torus(brass, 0.035, 0.008, { p: [0, 0.065, 0.158 * w], seg: 14 })
+      b.box(brass, 0.008, 0.06, 0.008, { p: [0.01, 0.065, 0.162 * w] })
+      if (plate) {
+        for (let i = 0; i < 3; i++) {
+          b.lathe(steel, [[(0.182 + i * 0.012) * w, 0.045 - i * 0.05], [(0.2 + i * 0.012) * w, 0.01 - i * 0.05], [(0.206 + i * 0.012) * w, -0.02 - i * 0.05]], { s: [1, 1, 0.84] })
+          b.torus(brass, (0.206 + i * 0.012) * w, 0.004, { p: [0, -0.02 - i * 0.05, 0], r: [Math.PI / 2, 0, 0], s: [1, 0.84, 1] })
+        }
+      }
+      if (kind === 'swordsman' || kind === 'archer') {
+        b.box(leather, 0.07, 0.09, 0.05, { p: [0.13 * w, 0, 0.09 * w], r: [0, 0.6, 0], round: 0.015 })
+        b.tube(leather, [[-0.15 * w, 0.05, 0.02], [-0.21 * w, -0.2, -0.06], [-0.24 * w, -0.46, -0.16]], 0.022, { taper: 0.5 })
+      }
+      if (this.look.gown) {
+        b.lathe(cloth, [[0.17, 0.1], [0.2, -0.1], [0.27, -0.45], [0.35, -0.86]], {
+          seg: 36, s: [1, 1, 0.85],
+          shape: (v) => {
+            const k = Math.min(1, Math.max(0, (0.1 - v.y) / 0.9))
+            const a = Math.atan2(v.x, v.z)
+            const f = 1 + Math.sin(a * 9) * 0.07 * k
+            v.x *= f
+            v.z *= f
+          },
+        })
+      }
+    })
+
+    const fold = (v: THREE.Vector3) => {
+      v.z += Math.sin(v.x * 34) * 0.012
+    }
+    if (kind !== 'villager' || !this.look.gown) {
+      for (const [top, low, dir] of [['front', 'frontLow', 1], ['back', 'backLow', -1]] as const) {
+        if (dir < 0 && (kind === 'knight' || kind === 'warden')) continue
+        const wide = (kind === 'archer' ? 0.32 : 0.27) * w
+        at(top, () => {
+          b.add(new THREE.CylinderGeometry(wide * 0.92, wide, 0.5, 14, 8, true, dir > 0 ? -0.62 : Math.PI - 0.62, 1.24), cloth, {
+            p: [0, -0.22, -dir * wide * 0.72], s: [1, 1, 1], shape: fold, blend: { to: idx(low), from: 0.08, until: -0.16 },
+          })
+          if (kind === 'knight' || kind === 'warden') {
+            b.add(new THREE.CylinderGeometry(wide + 0.003, wide + 0.005, 0.025, 14, 1, true, dir > 0 ? -0.62 : Math.PI - 0.62, 1.24), brass, {
+              p: [0, -0.455, -dir * wide * 0.72], shape: fold, blend: { to: idx(low), from: 1, until: 0.5 },
+            })
+          }
+        })
+      }
+    }
+
+    at('torso', () => {
+      b.lathe(under, [[0.155 * w, 0.02], [0.16 * w, 0.12], [0.195 * w, 0.28], [0.21 * w, 0.42], [0.17 * w, 0.53], [0.08, 0.59], [0.065, 0.66]], { s: [1, 1, 0.76], blend: { to: idx('hips'), from: 0.14, until: 0 } })
+      const chest = (v: THREE.Vector3) => {
+        const up = Math.exp(-(((v.y - 0.36) / 0.16) ** 2))
+        if (v.z > 0) v.z += (0.045 * up + 0.012) * Math.max(0, 1 - Math.abs(v.x) / (0.16 * w)) * w
+        else v.z -= 0.018 * up * Math.min(1, Math.abs(v.x) / 0.08) * w
+      }
+      if (plate) {
+        b.lathe(steel, [[0.168 * w, 0.1], [0.176 * w, 0.15], [0.21 * w, 0.27], [0.228 * w, 0.39], [0.205 * w, 0.49], [0.14 * w, 0.555]], { seg: 40, fine: 24, s: [1, 1, 0.8], shape: chest })
+        b.lathe(brass, [[0.17 * w, 0.095], [0.177 * w, 0.105], [0.176 * w, 0.118]], { seg: 40, s: [1, 1, 0.8], shape: chest })
+        for (const s of [-1, 1]) {
+          b.tube(steel, [[s * 0.03 * w, 0.13, 0.166 * w], [s * 0.09 * w, 0.27, 0.196 * w], [s * 0.15 * w, 0.4, 0.158 * w]], 0.006, { taper: 0.6 })
+          b.tube(leather, [[s * 0.15 * w, 0.53, 0.07], [s * 0.17 * w, 0.565, 0], [s * 0.15 * w, 0.53, -0.09]], 0.018, { s: [1, 1, 1] })
+        }
+        b.lathe(steel, [[0.17 * w, 0.52], [0.125, 0.565], [0.1, 0.61], [0.104, 0.665], [0.112, 0.675]], { seg: 28, s: [1, 1, 0.92] })
+        b.torus(brass, 0.111, 0.006, { p: [0, 0.674, 0], r: [Math.PI / 2, 0, 0], s: [1, 0.92, 1] })
+      }
+      if (kind === 'knight') {
+        b.cyl(brass, 0.002, 0.042, 0.055, 24, { p: [0, 0.405, 0.236], s: [1, 1, 0.25], r: [Math.PI, 0, 0] })
+        b.cyl(brass, 0.002, 0.042, 0.055, 24, { p: [0, 0.352, 0.238], s: [1, 1, 0.25] })
+        b.ball(AQUA, 0.011, { p: [0, 0.378, 0.244] })
+        for (const y of [0.436, 0.322]) b.box(brass, 0.1, 0.012, 0.016, { p: [0, y, 0.233] })
+        b.tube(leather, [[-0.16, 0.52, 0.09], [-0.05, 0.42, 0.225], [0.1, 0.24, 0.195], [0.17, 0.12, 0.08]], 0.016, { s: [1, 1, 1] })
+        for (const s of [-1, 1]) {
+          b.cyl(brass, 0.036, 0.036, 0.016, 20, { p: [s * 0.15, 0.5, 0.1], r: [1.2, 0, s * -0.3] })
+          b.ball(AQUA, 0.013, { p: [s * 0.153, 0.503, 0.112] })
+        }
+      } else if (kind === 'swordsman') {
+        b.lathe(cloth, [[0.17, 0.05], [0.178, 0.14], [0.21, 0.28], [0.226, 0.4], [0.195, 0.5], [0.12, 0.555]], { seg: 30, s: [1, 1, 0.82] })
+        for (let r = 0; r < 6; r++) for (let i = 0; i < 16; i++) {
+          const a = (i / 16) * Math.PI * 2
+          const y = 0.1 + r * 0.068
+          const rr = [0.176, 0.19, 0.206, 0.219, 0.226, 0.22][r] + 0.003
+          b.ball(brass, 0.007, { p: [Math.sin(a) * rr, y, Math.cos(a) * rr * 0.82] }, 5)
+        }
+        b.lathe(mail, [[0.215, 0.44], [0.19, 0.52], [0.13, 0.585], [0.105, 0.68]], { seg: 24, s: [1, 1, 0.85] })
+        b.tube(leather, [[0.17, 0.5, 0.07], [0.03, 0.36, 0.2], [-0.12, 0.18, 0.17], [-0.17, 0.08, 0.05]], 0.02)
+      } else if (kind === 'archer') {
+        b.lathe(leather, [[0.155, 0.04], [0.165, 0.14], [0.19, 0.28], [0.2, 0.4], [0.17, 0.5], [0.1, 0.56]], { seg: 24, s: [1, 1, 0.82] })
+        b.lathe(cloth, [[0.31, 0.32], [0.26, 0.44], [0.17, 0.56], [0.12, 0.66]], {
+          seg: 30, s: [1, 1, 0.85],
+          shape: (v) => {
+            v.y += Math.sin(Math.atan2(v.x, v.z) * 7) * 0.018 * (0.7 - v.y) * 3
+          },
+        })
+        b.cyl(leather, 0.055, 0.045, 0.5, 14, { p: [0.07, 0.33, -0.2], r: [0.12, 0, -0.35] })
+        for (let i = 0; i < 6; i++) {
+          const x = 0.155 + (i % 3) * 0.022
+          b.cyl({ hex: 0xb99a6b, mat: 'wood' }, 0.004, 0.004, 0.2, 5, { p: [x, 0.62, -0.17 - (i > 2 ? 0.025 : 0)], r: [0.12, 0, -0.35] })
+          b.box(cloth, 0.022, 0.07, 0.003, { p: [x + 0.03, 0.69, -0.16 - (i > 2 ? 0.025 : 0)], r: [0.12, i, -0.35] })
+        }
+      } else if (kind === 'brute') {
+        for (let i = 0; i < 5; i++) b.cyl(brass, 0, 0.02, 0.055, 8, { p: [(i - 2) * 0.09, 0.45 - Math.abs(i - 2) * 0.03, 0.24 - Math.abs(i - 2) * 0.022], r: [Math.PI / 2, 0, 0] })
+        b.lathe(mail, [[0.25, 0.42], [0.2, 0.55], [0.12, 0.66]], { seg: 24, s: [1, 1, 0.85] })
+      } else if (kind === 'warden') {
+        b.torus(brass, 0.088, 0.011, { p: [0, 0.37, 0.266] })
+        b.cyl(EMBER, 0.076, 0.076, 0.01, 28, { p: [0, 0.37, 0.262], r: [Math.PI / 2, 0, 0] })
+        for (let i = 0; i < 12; i++) {
+          const a = (i / 12) * Math.PI * 2
+          b.box(brass, 0.007, 0.022, 0.012, { p: [Math.sin(a) * 0.064, 0.37 + Math.cos(a) * 0.064, 0.27], r: [0, 0, -a] })
+        }
+        b.box(brass, 0.007, 0.058, 0.01, { p: [0.012, 0.395, 0.273], r: [0, 0, -0.5] })
+        b.box(brass, 0.007, 0.042, 0.01, { p: [-0.014, 0.36, 0.273], r: [0, 0, 1.1] })
+      } else if (kind === 'villager') {
+        b.lathe(cloth, [[0.165, -0.02], [0.17, 0.12], [0.2, 0.28], [0.222, 0.42], [0.21, 0.51], [0.1, 0.58]], { seg: 24, s: [1, 1, 0.8] })
+        b.lathe({ hex: trimHex, mat: 'cloth' }, [[0.24, 0.4], [0.2, 0.5], [0.12, 0.59], [0.1, 0.63]], { seg: 24, s: [1, 1, 0.85] })
+      }
+    })
+
+    at('head', () => this.head(b, { steel, brass, cloth, mail, skin, leather }))
+
+    for (const side of ['R', 'L'] as const) {
+      const d = side === 'R' ? -1 : 1
+      const arm: Bone = `arm${side}`
+      const fore: Bone = `fore${side}`
+      const leg: Bone = `leg${side}`
+      const shin: Bone = `shin${side}`
+      at(arm, () => {
+        b.lathe(under, [[0.002, 0.075], [0.05 * w, 0.055], [0.078 * w, -0.02], [0.07 * w, -0.15], [0.058 * w, -0.28], [0.06 * w, -0.36], [0.052 * w, -0.48], [0.042 * w, -0.58]], { fine: 22, seg: 14, blend: { to: idx(fore), from: -0.24, until: -0.36 } })
+        if (plate) {
+          const big = kind === 'brute' || kind === 'warden' ? 1.22 : 1
+          b.lathe(steel, [[0.002, 0.098], [0.07, 0.085], [0.112, 0.045], [0.127, -0.02], [0.124, -0.06]], { seg: 28, s: [w * big, big, w * big * 1.02], p: [d * 0.012, 0, 0], r: [0, 0, -d * 0.24] })
+          b.torus(brass, 0.125 * w * big, 0.006, { p: [d * 0.026 * big, -0.058 * big, 0], r: [Math.PI / 2, d * 0.24, 0] })
+          for (let i = 0; i < 3; i++) {
+            b.lathe(steel, [[(0.112 - i * 0.008) * w * big, -0.05 - i * 0.042], [(0.12 - i * 0.008) * w * big, -0.085 - i * 0.042], [(0.118 - i * 0.008) * w * big, -0.105 - i * 0.042]], { seg: 24, p: [d * 0.012, 0, 0], r: [0, 0, -d * 0.12] })
+          }
+          b.ball(brass, 0.02, { p: [d * 0.03, 0.095 * big, 0], s: [1, 0.6, 1] })
+          b.lathe(steel, [[0.07 * w, -0.14], [0.075 * w, -0.19], [0.066 * w, -0.26]], { seg: 18 })
+          if (kind === 'brute') for (let i = 0; i < 3; i++) b.cyl(steel, 0, 0.026, 0.13, 8, { p: [d * (0.07 + i * 0.05), 0.17 - i * 0.055, 0], r: [0, 0, -d * (0.4 + i * 0.35)] })
+          if (kind === 'warden') for (let i = 0; i < 3; i++) b.box(steel, 0.02, 0.2 - i * 0.04, 0.07 - i * 0.014, { p: [d * (0.05 + i * 0.055), 0.2 - i * 0.06, 0], r: [0, 0, -d * (0.35 + i * 0.3)] })
+        } else if (kind === 'swordsman') {
+          b.lathe(steel, [[0.002, 0.095], [0.065, 0.075], [0.098, 0.02], [0.102, -0.03]], { seg: 22, r: [0, 0, -d * 0.2] })
+          b.torus(brass, 0.101, 0.005, { p: [d * 0.008, -0.03, 0], r: [Math.PI / 2, d * 0.2, 0] })
+        }
+      })
+      at(fore, () => {
+        if (plate) {
+          b.ball(steel, 0.068 * w, { s: [1, 1.05, 1.08] })
+          b.cyl(steel, 0.062, 0.05, 0.02, 7, { p: [d * 0.062 * w, 0, 0.005], r: [0, 0, Math.PI / 2] })
+          b.ball(brass, 0.013, { p: [d * 0.076 * w, 0, 0.005] }, 8)
+          b.lathe(steel, [[0.06 * w, -0.04], [0.068 * w, -0.1], [0.06 * w, -0.18], [0.05 * w, -0.25]], { seg: 20 })
+          b.lathe(steel, [[0.086 * w, -0.155], [0.072 * w, -0.2], [0.052 * w, -0.262], [0.05 * w, -0.285]], { seg: 20 })
+          b.torus(brass, 0.086 * w, 0.005, { p: [0, -0.156, 0], r: [Math.PI / 2, 0, 0] })
+        } else {
+          b.lathe(leather, [[0.05, -0.09], [0.056, -0.14], [0.049, -0.24], [0.046, -0.27]], { seg: 16 })
+          for (const y of [-0.12, -0.18, -0.24]) b.torus(brass, 0.054, 0.004, { p: [0, y, 0], r: [Math.PI / 2, 0, 0] })
+        }
+        const glove = plate ? steel : kind === 'villager' ? skin : leather
+        b.box(glove, 0.05, 0.085, 0.082, { p: [0, -0.32, 0], round: 0.018 })
+        for (let i = 0; i < 4; i++) {
+          b.box(glove, 0.03, 0.021, 0.021, { p: [-d * 0.03, -0.29 - i * 0.022, 0.034], round: 0.007 })
+          b.box(glove, 0.021, 0.021, 0.05, { p: [-d * 0.043, -0.29 - i * 0.022, 0.006], round: 0.007 })
+        }
+        b.box(glove, 0.022, 0.024, 0.055, { p: [-d * 0.024, -0.285, 0.046], r: [0, -d * 0.5, 0], round: 0.008 })
+      })
+      const trousers: Paint = plate ? mail : { hex: kind === 'villager' ? 0x54483a : 0x2f2b2e, mat: 'cloth' }
+      at(leg, () => {
+        b.lathe(trousers, [[0.08 * w, 0.04], [0.094 * w, -0.05], [0.086 * w, -0.24], [0.066 * w, -0.42], [0.07 * w, -0.52], [0.068 * w, -0.6], [0.05 * w, -0.8], [0.045 * w, -0.86]], {
+          fine: 26, seg: 14, blend: { to: idx(shin), from: -0.38, until: -0.52 },
+        })
+        if (plate) {
+          b.lathe(steel, [[0.098 * w, -0.09], [0.103 * w, -0.16], [0.093 * w, -0.28], [0.08 * w, -0.4]], { seg: 22 })
+          b.tube(brass, [[d * 0.02, -0.12, 0.103 * w], [d * 0.015, -0.26, 0.097 * w], [0, -0.38, 0.082 * w]], 0.005)
+          for (let i = 0; i < 3; i++) {
+            b.lathe(steel, [[(0.118 - i * 0.002) * w, 0.03 - i * 0.055], [(0.126 - i * 0.002) * w, -0.01 - i * 0.055], [(0.128 - i * 0.002) * w, -0.035 - i * 0.055]], { seg: 12, arc: [d > 0 ? -0.25 : -1.35, 1.6], p: [0, 0, 0] })
+          }
+        }
+      })
+      at(shin, () => {
+        if (plate) {
+          b.ball(steel, 0.076 * w, { p: [0, 0, 0.008], s: [1, 1.08, 1.1] })
+          b.box(brass, 0.012, 0.09, 0.02, { p: [0, 0.005, 0.088 * w], round: 0.005 })
+          b.cyl(steel, 0.06, 0.045, 0.018, 7, { p: [d * 0.07 * w, 0, -0.005], r: [0, 0, Math.PI / 2] })
+          b.lathe(steel, [[0.068 * w, -0.055], [0.08 * w, -0.14], [0.072 * w, -0.24], [0.055 * w, -0.36], [0.06 * w, -0.41]], {
+            seg: 22,
+            shape: (v) => {
+              if (v.z < 0) v.z *= 1 + 0.24 * Math.exp(-(((v.y + 0.15) / 0.09) ** 2))
+              else v.z += 0.012 * Math.max(0, 1 - Math.abs(v.x) / 0.03)
+            },
+          })
+          for (let i = 0; i < 5; i++) {
+            b.ball(steel, 0.056 * w, { p: [0, -0.428 - i * 0.004, -0.015 + i * 0.042], s: [0.94 - i * 0.05, 0.82 - i * 0.09, 0.62] }, 12)
+          }
+          b.ball(steel, 0.045 * w, { p: [0, -0.448, 0.185], s: [0.8, 0.45, 1] }, 12)
+          b.box(boot, 0.07 * w, 0.02, 0.235, { p: [0, -0.482, 0.07], round: 0.009 })
+        } else {
+          b.lathe(boot, [[0.078, -0.13], [0.072, -0.2], [0.058, -0.34], [0.056, -0.42]], { seg: 16 })
+          b.lathe(leather, [[0.082, -0.12], [0.084, -0.15], [0.076, -0.17]], { seg: 16 })
+          b.ball(boot, 0.058, { p: [0, -0.435, 0.02], s: [0.95, 0.85, 1.1] })
+          b.ball(boot, 0.055, { p: [0, -0.448, 0.11], s: [0.9, 0.68, 1.55] })
+          b.box(0x1b1410, 0.08, 0.02, 0.225, { p: [0, -0.485, 0.068], round: 0.008 })
+        }
+      })
+    }
+    this.arm(b, at, { steel, brass, cloth, leather }, w)
+  }
+
+  private head(b: Builder, m: Record<'steel' | 'brass' | 'cloth' | 'mail' | 'skin' | 'leather', Paint>): void {
+    const kind = this.look.kind
+    if (kind === 'knight') {
+      b.ball(VOID, 0.115, { p: [0, 0.13, 0] })
+      b.lathe(m.steel, [[0.098, 0.0], [0.118, 0.05], [0.134, 0.13], [0.128, 0.21], [0.092, 0.275], [0.04, 0.305], [0.001, 0.312]], {
+        seg: 40, fine: 26, s: [1, 1, 1.14],
+        shape: (v) => {
+          v.z += 0.02 * Math.max(0, 1 - Math.abs(v.x) / 0.02) * (v.y > 0.16 ? 1 : 0) * Math.sign(v.z || 1) * 0.4
+        },
+      })
+      b.lathe(m.steel, [[0.105, 0.0], [0.13, 0.045], [0.14, 0.1], [0.141, 0.142]], {
+        seg: 30, fine: 16, arc: [-1.5, 3], s: [1, 1, 1.16],
+        shape: (v) => {
+          v.z += 0.062 * Math.exp(-(((v.y - 0.075) / 0.06) ** 2)) * Math.max(0, 1 - Math.abs(v.x) / 0.115)
+        },
+      })
+      b.lathe(m.steel, [[0.142, 0.166], [0.138, 0.2], [0.122, 0.235]], { seg: 30, fine: 8, arc: [-1.5, 3], s: [1, 1, 1.16] })
+      b.lathe(VOID, [[0.1375, 0.13], [0.139, 0.154], [0.1375, 0.178]], { seg: 24, arc: [-1.35, 2.7], s: [1, 1, 1.15] })
+      b.lathe(m.brass, [[0.143, 0.139], [0.146, 0.143], [0.143, 0.147]], { seg: 30, arc: [-1.5, 3], s: [1, 1, 1.17] })
+      b.tube(m.brass, [[0, 0.15, 0.17], [0, 0.23, 0.146], [0, 0.3, 0.07], [0, 0.318, -0.02], [0, 0.26, -0.12], [0, 0.14, -0.155]], 0.008)
+      for (let r = 0; r < 3; r++) for (let i = 0; i < 4; i++) b.ball(VOID, 0.0065, { p: [0.035 + i * 0.019, 0.05 + r * 0.021, 0.196 - i * 0.017 - r * 0.001] }, 6)
+      for (const s of [-1, 1]) {
+        b.cyl(m.brass, 0.022, 0.022, 0.02, 16, { p: [s * 0.138, 0.16, 0], r: [0, 0, Math.PI / 2] })
+      }
+      b.lathe(m.mail, [[0.15, -0.09], [0.125, -0.02], [0.105, 0.03]], { seg: 24 })
+      const plume = { hex: this.look.gilded ? 0xf2ead8 : 0xb3272e, mat: 'cloth' } as const
+      for (let i = 0; i < 26; i++) {
+        const t = i / 25
+        const s = ((i * 7) % 5) / 4 - 0.5
+        const len = 0.2 + Math.sin(t * Math.PI) * 0.2
+        const z = 0.05 - t * 0.17
+        const y = 0.315 - Math.max(0, t - 0.3) * 0.12
+        b.tube(plume, [[0, y, z], [s * 0.04, y + 0.12 + (1 - t) * 0.05, z - 0.05], [s * 0.09, y + 0.1 - t * 0.06, z - len * 0.7], [s * 0.1, y - 0.06 - t * 0.1, z - len]], 0.021, { taper: 0.25, sides: 5, steps: 8, vary: 0.2 })
+      }
+      return
+    }
+    if (kind === 'swordsman') {
+      b.ball(VOID, 0.108, { p: [0, 0.1, 0.012], s: [0.95, 1.15, 0.98] })
+      b.lathe(m.mail, [[0.15, -0.08], [0.125, 0], [0.12, 0.08], [0.125, 0.17], [0.11, 0.2]], { seg: 24, arc: [0.75, Math.PI * 2 - 1.5] })
+      b.lathe(m.steel, [[0.205, 0.158], [0.2, 0.166], [0.15, 0.2], [0.128, 0.215], [0.124, 0.25], [0.09, 0.3], [0.035, 0.325], [0.001, 0.33]], { seg: 32, s: [1, 1, 1.1] })
+      b.lathe(m.brass, [[0.13, 0.205], [0.134, 0.215], [0.13, 0.227]], { seg: 32, s: [1, 1, 1.1] })
+      for (let i = 0; i < 10; i++) b.ball(m.brass, 0.007, { p: [Math.sin((i / 10) * 6.28) * 0.133, 0.216, Math.cos((i / 10) * 6.28) * 0.147] }, 6)
+    } else if (kind === 'archer') {
+      b.ball(VOID, 0.108, { p: [0, 0.1, 0.012], s: [0.95, 1.15, 0.98] })
+      b.lathe(m.cloth, [[0.15, -0.06], [0.135, 0.02], [0.148, 0.12], [0.14, 0.21], [0.09, 0.275], [0.001, 0.3]], {
+        seg: 30, fine: 18, arc: [0.7, Math.PI * 2 - 1.4], s: [1, 1, 1.12],
+        shape: (v) => {
+          if (v.z < 0 && v.y > 0.12) v.z -= (v.y - 0.12) * 0.5
+          if (v.z > 0.05 && v.y > 0.1) v.z += 0.03
+          v.x += Math.sin(v.y * 40) * 0.003
+        },
+      })
+      b.lathe(m.leather, [[0.112, 0.0], [0.116, 0.04], [0.11, 0.075]], { seg: 20, arc: [-1.1, 2.2], s: [1, 1, 1.1] })
+    } else if (kind === 'brute') {
+      b.lathe(m.steel, [[0.125, -0.04], [0.14, 0.02], [0.146, 0.13], [0.138, 0.24], [0.125, 0.275]], { seg: 28, fine: 0, s: [1, 1, 1.12], shape: (v) => { v.z += v.z > 0 ? 0.035 * Math.max(0, 1 - Math.abs(v.x) / 0.1) : 0 } })
+      b.cyl(m.steel, 0.09, 0.128, 0.035, 28, { p: [0, 0.29, 0], s: [1, 1, 1.12] })
+      b.box(m.brass, 0.02, 0.3, 0.014, { p: [0, 0.12, 0.197], r: [0.0, 0, 0] })
+      b.lathe(m.brass, [[0.147, 0.148], [0.152, 0.158], [0.147, 0.168]], { seg: 24, arc: [-1.4, 2.8], s: [1, 1, 1.15], shape: (v) => { v.z += 0.034 * Math.max(0, 1 - Math.abs(v.x) / 0.1) } })
+      for (const s of [-1, 1]) {
+        b.box(VOID, 0.075, 0.02, 0.02, { p: [s * 0.055, 0.13, 0.176], r: [0, s * 0.36, 0] })
+        b.tube({ hex: 0xb8a98a, mat: 'skin' }, [[s * 0.12, 0.23, 0], [s * 0.22, 0.25, 0.02], [s * 0.27, 0.36, 0.04], [s * 0.24, 0.45, 0.06]], 0.034, { taper: 0.12 })
+        for (let i = 0; i < 6; i++) b.ball(VOID, 0.007, { p: [s * (0.03 + (i % 3) * 0.022), 0.02 + Math.floor(i / 3) * 0.03, 0.183 - (i % 3) * 0.012] }, 6)
+      }
+    } else if (kind === 'warden') {
+      b.ball(VOID, 0.112, { p: [0, 0.12, 0.005], s: [1, 1.2, 1] })
+      b.lathe(m.steel, [[0.1, -0.03], [0.128, 0.04], [0.14, 0.14], [0.128, 0.24], [0.08, 0.31], [0.001, 0.335]], { seg: 32, fine: 22, arc: [0.62, Math.PI * 2 - 1.24], s: [1, 1, 1.12] })
+      b.lathe(m.steel, [[0.09, -0.08], [0.112, -0.02], [0.13, 0.05], [0.132, 0.1]], { seg: 24, arc: [-0.9, 1.8], s: [1, 1, 1.15], shape: (v) => { v.z += 0.035 * Math.max(0, 1 - Math.abs(v.x) / 0.08) } })
+      b.tube(m.brass, [[0, 0.09, 0.172], [0, 0.2, 0.165], [0, 0.29, 0.1]], 0.01)
+      b.lathe(m.brass, [[0.142, 0.21], [0.15, 0.225], [0.143, 0.24]], { seg: 32, s: [1, 1, 1.12] })
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2
+        const h = i % 3 === 0 ? 0.24 : 0.13
+        b.cyl(m.brass, 0.001, 0.017, h, 6, { p: [Math.sin(a) * 0.15, 0.235 + h / 2, Math.cos(a) * 0.168], r: [Math.cos(a) * 0.2, 0, -Math.sin(a) * 0.2], s: [1, 1, 0.6] })
+      }
+    } else {
+      const face = (v: THREE.Vector3) => {
+        if (v.z > 0) {
+          v.z += 0.03 * Math.exp(-((v.x / 0.016) ** 2)) * Math.exp(-(((v.y - 0.0) / 0.026) ** 2))
+          v.z -= 0.014 * Math.exp(-(((Math.abs(v.x) - 0.04) / 0.02) ** 2)) * Math.exp(-(((v.y - 0.025) / 0.018) ** 2))
+          v.z += 0.008 * Math.exp(-(((v.y - 0.047) / 0.012) ** 2))
+          v.z += 0.012 * Math.exp(-((v.x / 0.03) ** 2)) * Math.exp(-(((v.y + 0.09) / 0.025) ** 2))
+        }
+        if (v.y < -0.02) v.x *= 1 + (v.y + 0.02) * 2.4
+      }
+      b.lathe(m.skin, [[0.052, -0.08], [0.05, 0.02], [0.055, 0.08]], { seg: 14 })
+      b.ball(m.skin, 0.112, { p: [0, 0.12, 0], s: [0.86, 1.16, 1], shape: face }, 40)
+      for (const s of [-1, 1]) {
+        b.ball(0xd9d0c4, 0.0115, { p: [s * 0.037, 0.143, 0.0855], s: [1.25, 0.8, 1] }, 12)
+        b.ball(0x2a1d14, 0.0062, { p: [s * 0.036, 0.143, 0.0942] }, 8)
+        b.ball(m.skin, 0.0135, { p: [s * 0.037, 0.1495, 0.0845], s: [1.25, 0.62, 1.05], r: [0.25, 0, 0] }, 12)
+        b.tube({ hex: this.look.hair ?? 0x4a3626, mat: 'cloth' }, [[s * 0.016, 0.163, 0.105], [s * 0.038, 0.169, 0.099], [s * 0.058, 0.162, 0.083]], 0.0055, { sides: 5 })
+        b.ball(m.skin, 0.02, { p: [s * 0.098, 0.13, -0.005], s: [0.45, 1.1, 0.8] }, 10)
+      }
+      b.box(0x8a4a3e, 0.036, 0.006, 0.008, { p: [0, 0.071, 0.099] })
+      const hair: Paint = { hex: this.look.hair ?? 0x4a3626, mat: 'cloth' }
+      b.ball(hair, 0.122, { p: [0, 0.145, -0.018], s: [0.9, 1.08, 1], shape: (v) => { if (v.z > 0.02 && v.y < 0.062) v.multiplyScalar(0.72) } }, 28)
+      if (this.look.beard) {
+        for (let i = 0; i < 17; i++) {
+          const a = (i / 16 - 0.5) * 2.3
+          b.tube(hair, [[Math.sin(a) * 0.08, 0.075 + Math.abs(a) * 0.024, Math.cos(a) * 0.088], [Math.sin(a) * 0.082, 0.02, Math.cos(a) * 0.105], [Math.sin(a) * 0.045, -0.09 + Math.abs(a) * 0.05, Math.cos(a) * 0.1 + 0.015]], 0.017, { taper: 0.3, sides: 5, vary: 0.15 })
+        }
+      }
+      if (this.look.gown) {
+        b.lathe({ hex: 0xd8cbb2, mat: 'cloth' }, [[0.14, -0.05], [0.118, 0.02], [0.128, 0.13], [0.118, 0.21], [0.07, 0.268], [0.001, 0.28]], { seg: 28, arc: [0.85, Math.PI * 2 - 1.7], s: [1, 1, 1.1] })
+      }
+      return
+    }
+    for (const s of [-1, 1]) {
+      const z = { swordsman: 0.112, archer: 0.112, brute: 0.18, warden: 0.118 }[kind]
+      b.ball(EMBER, kind === 'warden' ? 0.014 : 0.012, { p: [s * 0.04, kind === 'warden' ? 0.142 : 0.128, z], s: [1.5, 0.62, 0.5], r: [0, 0, s * 0.25] }, 8)
+    }
+  }
+
+  private arm(b: Builder, at: (j: Bone, f: () => void) => void, m: Record<'steel' | 'brass' | 'cloth' | 'leather', Paint>, w: number): void {
+    const kind = this.look.kind
+    const blade: Paint = { hex: kind === 'warden' ? 0x7a7488 : this.look.gilded ? 0xfff2d0 : kind === 'knight' ? 0xe4eaf0 : 0x8d8a90, mat: 'steel' }
+    const wood: Paint = { hex: 0x6e4a2c, mat: 'wood' }
+    const X = Math.PI / 2
+    at('hand', () => {
+      if (kind === 'knight' || kind === 'swordsman' || kind === 'warden') {
+        const k = kind === 'warden' ? 1.42 : 1
+        const L = 0.88 * k
+        b.cyl(m.leather, 0.016, 0.018, 0.2, 10, { r: [X, 0, 0], p: [0, 0, -0.02] })
+        for (let i = 0; i < 7; i++) b.torus(m.brass, 0.0185, 0.0022, { p: [0, 0, -0.1 + i * 0.027], seg: 10 })
+        b.ball(m.brass, 0.032, { p: [0, 0, -0.145], s: [0.7, 1, 1] })
+        b.ball(kind === 'knight' ? AQUA : EMBER, 0.013, { p: [0.021, 0, -0.145] }, 8)
+        b.tube(m.brass, [[0, -0.135 * k, 0.12], [0, -0.07, 0.092], [0, 0, 0.088], [0, 0.07, 0.092], [0, 0.135 * k, 0.12]], 0.014)
+        for (const s of [-1, 1]) b.ball(m.brass, 0.021, { p: [0, s * 0.137 * k, 0.122] }, 10)
+        b.box(m.brass, 0.032, 0.066, 0.045, { p: [0, 0, 0.1], round: 0.01 })
+        b.cyl(blade, 0.027 * k, 0.034 * k, L, 4, { p: [0, 0, 0.11 + L / 2], r: [X, 0, 0], s: [0.3, 1, 1.15] })
+        b.cyl(blade, 0.0005, 0.027 * k, 0.12, 4, { p: [0, 0, 0.17 + L], r: [X, 0, 0], s: [0.3, 1, 1.15] })
+        const rune = kind === 'warden' ? EMBER : this.look.gilded ? { hex: 0xffc766, mat: 'glow' as const } : null
+        if (rune) for (let i = 0; i < 9; i++) b.box(rune, 0.0245 * k, 0.007, 0.03 + (i % 3) * 0.012, { p: [0, 0, 0.22 + i * 0.07 * k] })
+        else for (const s of [-1, 1]) b.box({ hex: 0x9aa3ad, mat: 'steel' }, 0.002, 0.012, L * 0.66, { p: [s * 0.0104, 0, 0.12 + L * 0.34] })
+        this.base.position.z = 0.25
+        this.tip.position.z = 0.2 + L
+      } else if (kind === 'brute') {
+        b.cyl(wood, 0.019, 0.022, 1.25, 10, { p: [0, 0, 0.34], r: [X, 0, 0] })
+        for (const z of [-0.26, 0.2, 0.72]) b.cyl(m.brass, 0.026, 0.026, 0.05, 12, { p: [0, 0, z], r: [X, 0, 0] })
+        b.box(m.steel, 0.15, 0.34, 0.16, { p: [0, 0, 0.92], round: 0.025 })
+        for (const s of [-1, 1]) {
+          b.box(m.steel, 0.18, 0.07, 0.19, { p: [0, s * 0.17, 0.92], round: 0.02 })
+          b.cyl(m.brass, 0.001, 0.05, 0.11, 4, { p: [0, s * 0.255, 0.92], r: [s > 0 ? 0 : Math.PI, 0, 0] })
+        }
+        b.cyl(m.steel, 0.001, 0.035, 0.16, 6, { p: [0, 0, 1.07], r: [X, 0, 0] })
+        this.base.position.z = 0.6
+        this.tip.position.z = 1.05
+      }
+    })
+    at('foreL', () => {
+      if (kind === 'archer') {
+        b.tube(wood, [[0, -0.33, -0.62], [0, -0.42, -0.5], [0, -0.38, -0.2], [0, -0.33, 0], [0, -0.38, 0.2], [0, -0.42, 0.5], [0, -0.33, 0.62]], 0.017, { steps: 30 })
+        b.cyl(m.leather, 0.024, 0.024, 0.13, 10, { p: [0, -0.335, 0], r: [X, 0, 0] })
+        b.tube(0xd8d0c0, [[0, -0.33, -0.62], [0, -0.2, 0], [0, -0.33, 0.62]], 0.0025, { sides: 4, steps: 2 })
+      }
+      if (kind === 'knight' || kind === 'brute') {
+        const wide = kind === 'brute' ? 0.31 * w : 0.27
+        const tall = kind === 'brute' ? 0.56 : 0.36
+        const curve = (v: THREE.Vector3) => {
+          if (kind === 'knight' && v.y < 0) v.x *= Math.sqrt(Math.max(0, 1 - (v.y / -(tall + 0.001)) ** 2.4))
+          v.z -= (v.x * v.x) * 0.85
+        }
+        const put = { p: [0.085, -0.16, 0] as [number, number, number], r: [0, X, 0] as [number, number, number] }
+        const sheet = (paint: Paint, sx: number, sy: number, depth: number, off: number) =>
+          b.add(new THREE.BoxGeometry(wide * 2 * sx, (tall + (kind === 'knight' ? tall * 0.62 : tall)) * sy, depth, 18, 24, 1), paint, {
+            ...put,
+            shape: (v) => {
+              v.y -= kind === 'knight' ? tall * 0.19 : 0
+              curve(v)
+              v.z += off
+            },
+          })
+        sheet(m.steel, 1, 1, 0.022, 0)
+        sheet(kind === 'knight' ? { hex: this.look.cloth, mat: 'leather' } : m.cloth, 0.88, 0.9, 0.024, 0.004)
+        if (kind === 'knight') {
+          const e = (x: number, y: number): [number, number, number] => [0.105 - x * x * 0.85, -0.16 + y, -x]
+          b.cyl(m.brass, 0.002, 0.1, 0.13, 28, { p: e(0, 0.085), r: [Math.PI, 0, 0], s: [0.1, 1, 1] })
+          b.cyl(m.brass, 0.002, 0.1, 0.13, 28, { p: e(0, -0.04), s: [0.1, 1, 1] })
+          for (const y of [0.16, -0.115]) b.box(m.brass, 0.022, 0.024, 0.23, { p: e(0, y), round: 0.006 })
+          b.ball(AQUA, 0.02, { p: [0.118, -0.137, 0] }, 12)
+          for (let i = 0; i < 7; i++) b.ball(m.brass, 0.012, { p: e(-0.225 + i * 0.075, 0.2) }, 8)
+        } else {
+          b.lathe(m.steel, [[0.13, 0], [0.12, 0.03], [0.07, 0.075], [0.001, 0.09]], { p: [0.1, -0.16, 0], r: [0, 0, -X], seg: 24 })
+          b.cyl(m.brass, 0.001, 0.03, 0.12, 8, { p: [0.23, -0.16, 0], r: [0, 0, -X] })
+          for (const y of [-0.62, 0.3]) for (let i = 0; i < 5; i++) b.ball(m.brass, 0.018, { p: [0.105 - ((i - 2) * 0.14) ** 2 * 0.85, y, (i - 2) * 0.14] }, 8)
+        }
+      }
+    })
+  }
+
+  private addHalo(): void {
+    const b = new Builder(12)
+    const gold: Paint = { hex: 0xf0b04a, mat: 'brass' }
+    b.torus(gold, 0.52, 0.016, { seg: 64 }).torus(gold, 0.4, 0.008, { seg: 56 })
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * Math.PI * 2
+      b.box(gold, 0.03, 0.05, 0.03, { p: [Math.sin(a) * 0.548, Math.cos(a) * 0.548, 0], r: [0, 0, -a], round: 0.004 })
+      if (i % 2 === 0) b.box(i % 6 === 0 ? EMBER : gold, 0.012, i % 6 === 0 ? 0.09 : 0.05, 0.012, { p: [Math.sin(a) * 0.46, Math.cos(a) * 0.46, 0], r: [0, 0, -a] })
+    }
+    const halo = b.group((s) => this.material(s))
+    halo.position.set(0, 0.72, -0.24)
+    this.joints.torso.add(halo)
+    this.halo = halo
+    for (const [len, t] of [[0.4, 0.02], [0.28, 0.028]]) {
+      const h = new Builder(3)
+      h.cyl(EMBER, 0.002, t, len, 4, { p: [0, len / 2, 0], s: [1, 1, 0.3] })
+      const g = h.group((s) => this.material(s))
+      g.position.set(0, 0.72, -0.24)
+      this.joints.torso.add(g)
+      this.hands.push(g)
+    }
+  }
+
+  hit(amount = 1): void {
+    this.flash = amount
+  }
+
+  setTint(hex: number, strength: number): void {
+    this.tint.setHex(hex)
+    this.glow = strength
+  }
+
+  update(dt: number, speed: number, pose: Pose | null, rate = 16): void {
+    this.clock += dt
+    this.phase += dt * (3.2 + speed * 1.3) * (speed > 0.2 ? 1 : 0)
+    const run = Math.min(1, speed / 6)
+    const s = Math.sin(this.phase)
+    if (speed > 0.4 && s > 0 !== this.foot) {
+      this.foot = s > 0
+      this.stepped = true
+    }
+    const c = Math.cos(this.phase)
+    const breath = Math.sin(this.clock * 1.8) * 0.018
+    const swing = 0.25 + run * 0.6
+    const moving = speed > 0.2 ? Math.min(1, speed / 2) : 0
+    const still = 1 - moving
+    const civil = this.look.kind === 'villager'
+    const walk: Record<Joint, [number, number, number]> = {
+      hips: [0, s * 0.1 * moving + 0.12 * still, c * 0.03 * moving],
+      torso: [0.03 + run * 0.2 + breath, -s * 0.16 * moving - 0.06 * still, 0],
+      head: [-run * 0.12 - breath, s * 0.06 * moving - 0.06 * still + Math.sin(this.clock * 0.5) * 0.12 * still, 0],
+      armR: [0.05 + s * swing * moving, 0, -0.17],
+      foreR: [(civil ? -0.2 : -0.5) - run * 0.6, 0, 0],
+      hand: [0.5, 0, 0],
+      armL: [0.02 - s * swing * moving, 0, 0.2],
+      foreL: [(civil ? -0.25 : -0.45) - run * 0.6, 0, 0],
+      legR: [-s * swing * 1.15 * moving + 0.08 * still, 0, -0.05],
+      shinR: [Math.max(0, c) * (0.5 + run) * moving + 0.05, 0, 0],
+      legL: [s * swing * 1.15 * moving - 0.1 * still, 0.12 * still, 0.06],
+      shinL: [Math.max(0, -c) * (0.5 + run) * moving + 0.08, 0, 0],
+    }
+    const J = this.joints
+    for (const j of JOINTS) {
+      const t = pose?.[j] ?? walk[j]
+      const r = J[j].rotation
+      r.x = damp(r.x, t[0], rate, dt)
+      r.y = damp(r.y, t[1], rate, dt)
+      r.z = damp(r.z, t[2], rate, dt)
+    }
+    const bob = Math.abs(c) * 0.05 * moving * (0.4 + run)
+    J.hips.position.y = damp(J.hips.position.y, 0.95 + bob - (pose?.drop ?? 0), rate, dt)
+    this.body.rotation.y = pose?.spin ?? 0
+    const lead = Math.min(J.legR.rotation.x, J.legL.rotation.x)
+    const lag = Math.max(J.legR.rotation.x, J.legL.rotation.x)
+    const flutter = Math.sin(this.clock * (2 + run * 7)) * (0.02 + run * 0.08)
+    J.front.rotation.x = damp(J.front.rotation.x, Math.min(0, lead) * 0.92 + flutter * 0.4, 14, dt)
+    J.frontLow.rotation.x = damp(J.frontLow.rotation.x, Math.max(0, -lead) * 0.55 + flutter, 8, dt)
+    J.back.rotation.x = damp(J.back.rotation.x, Math.max(0, lag) * 0.9 + run * 0.25 - flutter * 0.4, 14, dt)
+    J.backLow.rotation.x = damp(J.backLow.rotation.x, run * 0.3 - flutter, 8, dt)
+    if (this.halo) {
+      this.halo.rotation.z += dt * 0.25
+      this.hands[0].rotation.z -= dt * 1.4
+      this.hands[1].rotation.z -= dt * 0.35
+    }
+    if (this.cape) {
+      this.root.updateMatrixWorld(true)
+      this.cape.update(dt, J.torso, this.root)
+    }
+  }
+
+  shade(dt: number): void {
+    this.flash = Math.max(0, this.flash - dt * 6)
+    const t = this.uniforms.tint.value.copy(this.tint).multiplyScalar(this.glow)
+    t.r += this.flash * 0.3
+    t.g += this.flash * 0.26
+    t.b += this.flash * 0.2
+  }
+
+  takeStep(): boolean {
+    const s = this.stepped
+    this.stepped = false
+    return s
+  }
+
+  setDissolve(v: number): void {
+    this.uniforms.dissolve.value = v
+    if (this.cape) this.cape.mesh.visible = v < 0.25
+  }
+
+  dispose(): void {
+    this.root.removeFromParent()
+    this.root.traverse((o) => {
+      if (o instanceof THREE.Mesh) o.geometry.dispose()
+      if (o instanceof THREE.SkinnedMesh) o.skeleton.dispose()
+    })
+    this.materials.forEach((m) => m.dispose())
+    this.cape?.dispose()
+  }
+}
