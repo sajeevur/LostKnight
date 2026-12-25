@@ -50,6 +50,11 @@ async function picture(path: string, limit = 0): Promise<HTMLImageElement | HTML
   return c
 }
 
+async function packed(path: string): Promise<ArrayBuffer> {
+  const { data } = (await (await fetch(ROOT + path)).json()) as { data: string }
+  return Uint8Array.from(atob(data), (c) => c.charCodeAt(0)).buffer
+}
+
 export async function texture(path: string, srgb: boolean, repeat = 0, limit = 0): Promise<THREE.Texture> {
   const t = new THREE.Texture(await picture(path, limit))
   if (srgb) t.colorSpace = THREE.SRGBColorSpace
@@ -102,7 +107,7 @@ let plants: Record<'plants' | 'leaves', Maps> | null = null
 interface ShapeHeader { name: string; s: number; n: number; i: number; p: number; nr: number; uv: number; ix: number; mid?: [number, number, number] }
 
 export async function loadShapes(): Promise<void> {
-  const data = await (await fetch(`${ROOT}props/props.bin`)).arrayBuffer()
+  const data = await packed('props/props.json')
   const size = new DataView(data).getUint32(0, true)
   const base = 4 + size
   for (const h of JSON.parse(new TextDecoder().decode(new Uint8Array(data, 4, size))) as ShapeHeader[]) {
@@ -160,7 +165,7 @@ const heads = new Map<HeadName, Head>()
 interface PartHeader { head: HeadName; part: string; color: string; mat: HeadPart['mat']; n: number; i: number; p: number; nr: number; uv: number; ix: number }
 
 export async function loadHeads(): Promise<void> {
-  const data = await (await fetch(`${ROOT}people/heads.bin`)).arrayBuffer()
+  const data = await packed('people/heads.json')
   const size = new DataView(data).getUint32(0, true)
   const list = JSON.parse(new TextDecoder().decode(new Uint8Array(data, 4, size))) as PartHeader[]
   const base = 4 + size
