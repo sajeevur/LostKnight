@@ -1,11 +1,14 @@
 import * as THREE from 'three'
 import { Builder, clamp, rng, type Paint } from './geo'
 import { grassField, leafMaterial, leafCrown, mist } from './nature'
-import { AIR, mapsOf, surface } from './materials'
+import { loadSky, SCANS, SKIES, sky, skyAzimuth, type Scan, type SkyPhoto } from './assets'
+import { AIR, mapsOf, pack, prepareSurfaces, surface, type Surface } from './materials'
 import type { Ground } from './audio'
+import { Fires, type Flame } from './fire'
+import { buildRealm } from './realms'
 import type { Castle } from './save'
 
-export type Era = 'past' | 'future' | 'final'
+export type Era = 'past' | 'future' | 'final' | 'ancient' | 'temple' | 'frozen' | 'palace' | 'city' | 'spire' | 'field'
 
 export interface Box { x0: number; x1: number; z0: number; z1: number; h: number }
 interface Round { x: number; z: number; r: number }
@@ -25,23 +28,71 @@ interface Mood {
   exposure: number
   mist: number
   stars: number
+  photo: SkyPhoto
+  tint: number
+  gain: number
 }
 
 const MOODS: Record<Era, Mood> = {
   past: {
     top: 0x3a6ea8, horizon: 0xffcf96, sunColor: 0xffc98a, sun: [-26, 17, -34], sunPower: 4.6,
-    ground: 0x6b6238, ambient: 0.85, fog: 0.0078, fogColor: 0xc4a27c, grass: 0x9fb84e, path: 0xc2a27a,
+    ground: 0x6b6238, ambient: 1.05, fog: 0.0062, fogColor: 0xc4a27c, grass: 0x9fb84e, path: 0xc2a27a,
     exposure: 1.0, mist: 0xffe2b8, stars: 0,
+    photo: 'wasteland_clouds', tint: 0xffeeda, gain: 1.0,
   },
   future: {
     top: 0x101c38, horizon: 0x6d7ba0, sunColor: 0xa9c0ff, sun: [24, 22, -30], sunPower: 3.4,
     ground: 0x4a5264, ambient: 1.9, fog: 0.018, fogColor: 0x5d6a8a, grass: 0x8b9a92, path: 0x9a97a0,
     exposure: 1.4, mist: 0x9fb2e0, stars: 1,
+    photo: 'kloppenheim_07', tint: 0x9db4e6, gain: 0.5,
   },
   final: {
     top: 0x33264a, horizon: 0xd98a62, sunColor: 0xffb684, sun: [-20, 13, -30], sunPower: 4.4,
     ground: 0x4a3038, ambient: 1.35, fog: 0.006, fogColor: 0x8a5a58, grass: 0x6b5a56, path: 0x8e7a70,
     exposure: 1.05, mist: 0xff8a50, stars: 0.6,
+    photo: 'kloppenheim_06', tint: 0xff9468, gain: 0.85,
+  },
+  ancient: {
+    top: 0x2f86c8, horizon: 0xf6dcae, sunColor: 0xfff0cf, sun: [-20, 27, -26], sunPower: 5,
+    ground: 0xa8844e, ambient: 1.0, fog: 0.0062, fogColor: 0xe6c999, grass: 0xf2d09a, path: 0xe6c795,
+    exposure: 0.95, mist: 0xffe6bd, stars: 0,
+    photo: 'kloofendal_48d_partly_cloudy', tint: 0xffffff, gain: 1.0,
+  },
+  temple: {
+    top: 0x3c4f92, horizon: 0xff9f5e, sunColor: 0xffab62, sun: [-30, 13, 8], sunPower: 4.6,
+    ground: 0x7a5238, ambient: 1.15, fog: 0.0072, fogColor: 0xd98f62, grass: 0xeab984, path: 0xe0b585,
+    exposure: 1.05, mist: 0xffc18a, stars: 0.3,
+    photo: 'qwantani_sunset', tint: 0xffdcc0, gain: 0.95,
+  },
+  frozen: {
+    top: 0x3c79b4, horizon: 0xd6e8f6, sunColor: 0xfff1dd, sun: [22, 15, -30], sunPower: 4,
+    ground: 0x90a8c4, ambient: 1.15, fog: 0.011, fogColor: 0xb8cfe4, grass: 0xeef5ff, path: 0xbfd2e6,
+    exposure: 0.95, mist: 0xe0efff, stars: 0,
+    photo: 'snow_field', tint: 0xe0edff, gain: 1.35,
+  },
+  palace: {
+    top: 0x0f1c46, horizon: 0x5a8cb8, sunColor: 0xb6d6ff, sun: [-22, 24, 10], sunPower: 3.4,
+    ground: 0x40587c, ambient: 1.7, fog: 0.012, fogColor: 0x5478a0, grass: 0xd6e6fb, path: 0xa8c4e2,
+    exposure: 1.25, mist: 0x9cc8f0, stars: 1,
+    photo: 'qwantani_moonrise', tint: 0x94bcff, gain: 0.42,
+  },
+  city: {
+    top: 0x141338, horizon: 0x8a4f86, sunColor: 0xc0a8ff, sun: [26, 24, -20], sunPower: 2.4,
+    ground: 0x2a3148, ambient: 1.75, fog: 0.0115, fogColor: 0x4a3f6c, grass: 0x8e98ac, path: 0x9ca6ba,
+    exposure: 1.3, mist: 0x8f7fd0, stars: 0.5,
+    photo: 'belfast_sunset', tint: 0xb09aff, gain: 0.5,
+  },
+  spire: {
+    top: 0x0b1030, horizon: 0x3f6f9a, sunColor: 0xa9c8ff, sun: [-22, 25, 12], sunPower: 3,
+    ground: 0x2a3148, ambient: 1.9, fog: 0.011, fogColor: 0x33507a, grass: 0x8e98ac, path: 0xa4aec2,
+    exposure: 1.3, mist: 0x7fb0e8, stars: 0.8,
+    photo: 'qwantani_moonrise', tint: 0x7ea4ff, gain: 0.34,
+  },
+  field: {
+    top: 0x4a4a5e, horizon: 0xe0935e, sunColor: 0xffb27a, sun: [-28, 13, -26], sunPower: 4.2,
+    ground: 0x5a463c, ambient: 1.15, fog: 0.0105, fogColor: 0xa87e66, grass: 0x8a7462, path: 0x94806e,
+    exposure: 1.05, mist: 0xd9a27c, stars: 0,
+    photo: 'kloppenheim_06', tint: 0xffc79c, gain: 0.85,
   },
 }
 
@@ -57,6 +108,29 @@ const GOLD: Paint = { hex: 0xe9ae4c, mat: 'brass' }
 const MARBLE: Paint = { hex: 0xb8a294, mat: 'marble' }
 const FLAG: Paint = { hex: 0xa3202e, mat: 'cloth' }
 const lamp = (hex: number): Paint => ({ hex, mat: 'glow' })
+
+const HORIZON: Record<SkyPhoto, [number, number, number]> = {
+  belfast_sunset: [0.235, 0.217, 0.258], kloofendal_48d_partly_cloudy: [0.326, 0.344, 0.418], kloppenheim_06: [0.448, 0.44, 0.418],
+  kloppenheim_07: [0.369, 0.356, 0.363], overcast_soil: [0.201, 0.193, 0.186], qwantani_moonrise: [0.5, 0.62, 0.74],
+  qwantani_sunset: [0.676, 0.676, 0.606], snow_field: [0.293, 0.293, 0.288], wasteland_clouds: [0.403, 0.456, 0.418],
+}
+
+const NEEDS: Record<Era, Scan[]> = {
+  past: ['stone', 'rock', 'wood', 'plaster', 'thatch', 'slate', 'bark', 'dirt', 'grass', 'cobble'],
+  future: ['stone', 'rock', 'wood', 'plaster', 'thatch', 'slate', 'bark', 'dirt', 'grass', 'cobble'],
+  ancient: ['stone', 'sandstone', 'flagstone', 'rock', 'sand', 'wood', 'bark', 'plaster'],
+  temple: ['stone', 'sandstone', 'flagstone', 'rock', 'sand', 'wood', 'bark', 'plaster'],
+  frozen: ['stone', 'rock', 'snow', 'wood', 'bark'],
+  palace: ['stone', 'rock', 'snow', 'wood', 'bark'],
+  city: ['stone', 'panel', 'wood', 'bark'],
+  spire: ['stone', 'panel', 'wood', 'bark'],
+  field: ['stone', 'sandstone', 'scorched', 'dirt', 'rock', 'wood', 'bark', 'panel', 'plaster'],
+  final: ['stone', 'rock', 'wood', 'bark'],
+}
+
+export async function prepareWorld(era: Era): Promise<void> {
+  await Promise.all([prepareSurfaces(NEEDS[era]), loadSky(MOODS[era].photo), loadSky('overcast_soil')])
+}
 
 export class Portal {
   readonly group = new THREE.Group()
@@ -80,13 +154,15 @@ export class Portal {
       new THREE.CircleGeometry(2.05, 48),
       new THREE.ShaderMaterial({
         uniforms: this.uniforms,
-        vertexShader: 'varying vec2 p; void main(){ p = position.xy / 2.05; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-        fragmentShader: `varying vec2 p; uniform float time, open; uniform vec3 color;
-          void main(){ float r = length(p); float a = atan(p.y, p.x);
-          float s = sin(a * 5.0 + r * 11.0 - time * 3.2) * 0.5 + 0.5;
-          float t = sin(a * 3.0 - r * 17.0 + time * 2.1) * 0.5 + 0.5;
-          float edge = smoothstep(1.0, 0.75, r);
-          float body = mix(0.35, 1.15, s * t) + pow(r, 5.0) * 0.8;
+        vertexShader: 'varying vec2 p; varying vec3 eye; void main(){ p = position.xy / 2.05; vec4 w = modelMatrix * vec4(position, 1.0); eye = (inverse(modelMatrix) * vec4(cameraPosition, 1.0)).xyz - position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+        fragmentShader: `varying vec2 p; varying vec3 eye; uniform float time, open; uniform vec3 color;
+          float hh(vec2 q){ return fract(sin(dot(q, vec2(127.1, 311.7))) * 43758.5453); }
+          float nn(vec2 q){ vec2 i = floor(q), f = fract(q); f = f * f * (3.0 - 2.0 * f); return mix(mix(hh(i), hh(i + vec2(1, 0)), f.x), mix(hh(i + vec2(0, 1)), hh(i + vec2(1, 1)), f.x), f.y); }
+          void main(){ float r = length(p); vec3 v = normalize(eye); float body = 0.0; float edge = smoothstep(1.0, 0.9, r);
+          for (int i = 0; i < 9; i++) { float d = float(i) * 0.24; vec2 q = p - v.xy / max(abs(v.z), 0.25) * d * 0.55; float qr = length(q); float qa = atan(q.y, q.x) + time * (0.9 - d * 0.22) + (1.0 - qr) * (2.4 + d);
+            vec2 u = vec2(cos(qa), sin(qa)) * (qr * 3.2 + d * 0.6); float c = nn(u * 1.5 + d * 7.0 - time * 0.35) * 0.6 + nn(u * 3.7 - time * 0.6) * 0.4;
+            body += pow(c, 2.6) * (1.55 - d * 0.55) * smoothstep(1.35, 0.35, qr); }
+          body = body * 0.42 + pow(r, 6.0) * 0.9 + 0.12;
           float gate = smoothstep(open, open - 0.25, r) * step(0.01, open);
           gl_FragColor = vec4(color * body * 1.9 + vec3(smoothstep(0.5, 0.0, r)) * 1.2, gate * edge * 0.95); }`,
         transparent: true, depthWrite: false, side: THREE.DoubleSide,
@@ -109,11 +185,14 @@ export class Portal {
 export class World {
   readonly group = new THREE.Group()
   readonly sunDir = new THREE.Vector3()
-  readonly mood: Mood
+  mood: Mood
   boxes: Box[] = []
   rounds: Round[] = []
   portal: Portal | null = null
   arena = false
+  flames: Flame[] = []
+  fires!: Fires
+  private smokes: Flame[] = []
   readonly skyDome: THREE.Mesh
   private focus = { value: new THREE.Vector3() }
   private mists: THREE.Object3D[] = []
@@ -125,13 +204,20 @@ export class World {
   private gears: { mesh: THREE.Object3D; speed: number }[] = []
   private floaters: THREE.Object3D[] = []
 
-  constructor(readonly era: Era, castle: Castle, tufts: number) {
+  constructor(readonly era: Era, castle: Castle, tufts: number, private flameSteps = 14) {
     this.mood = MOODS[era]
     this.sunDir.set(...this.mood.sun).normalize()
+    const [hr, hg, hb] = HORIZON[this.mood.photo]
+    this.mood = { ...this.mood, fogColor: new THREE.Color(hr, hg, hb).multiply(new THREE.Color(this.mood.tint)).multiplyScalar(this.mood.gain * 0.92).getHex() }
     this.skyDome = this.sky()
     this.mountains()
     if (era === 'final') this.buildArena()
-    else {
+    else if (era !== 'past' && era !== 'future') {
+      this.ground()
+      const { flames, smokes } = buildRealm(this)
+      this.flames = flames
+      this.smokes = smokes
+    } else {
       this.ground()
       this.village(era, castle)
       for (const c of era === 'past' ? (['stood', 'fallen'] as const) : [castle]) this.buildCastle(c)
@@ -140,15 +226,29 @@ export class World {
     }
     for (let i = 0; i < 9; i++) {
       const a = i * 2.4
-      const m = mist(this.mood.mist, era === 'future' ? 0.2 : era === 'final' ? 0.1 : 0.09)
+      const m = mist(this.mood.mist, era === 'future' ? 0.2 : era === 'final' ? 0.1 : era === 'frozen' || era === 'palace' ? 0.16 : era === 'field' ? 0.2 : 0.09)
       m.position.set(Math.sin(a) * (12 + i * 3), era === 'final' ? -3 + (i % 3) : 1.4, Math.cos(a) * (14 + i * 3))
       m.scale.set(26, era === 'future' ? 7 : 5, 1)
       this.group.add(m)
       this.mists.push(m)
     }
+    this.kindle()
+  }
+
+  kindle(): void {
+    this.fires?.dispose()
+    const extra = this.castle === 'stood' && this.era === 'future' ? [-6, 6].flatMap((x) => [-18, -30].map((z) => ({ x, y: 1.1, z, s: 0.62 }))) : []
+    this.fires = new Fires(this.flames.concat(extra), this.smokes, this.flameSteps, this.era === 'field' ? 0x2c2624 : this.era === 'future' ? 0x4d5464 : 0x6f675f)
+    this.group.add(this.fires.group)
+  }
+
+  light(x: number, z: number): void {
+    this.flames.push({ x, y: 1.2, z, s: 0.7 })
+    this.kindle()
   }
 
   dispose(): void {
+    this.fires.dispose()
     this.group.removeFromParent()
     this.group.traverse((o) => {
       if (o instanceof THREE.Mesh) o.geometry.dispose()
@@ -185,6 +285,7 @@ export class World {
   update(dt: number, focus: THREE.Vector3): void {
     this.skyTime.value += dt
     this.focus.value.copy(focus)
+    this.fires.update(dt, AIR.force.value, focus)
     this.mists.forEach((m, i) => (m.position.x += Math.sin(this.skyTime.value * 0.1 + i) * dt * 0.4))
     this.portal?.update(dt)
     this.gears.forEach((g) => (g.mesh.rotation.z += dt * g.speed))
@@ -202,17 +303,17 @@ export class World {
   }
 
   footing(x: number, z: number): Ground {
+    if (this.era === 'frozen' || this.era === 'palace') return this.paved(x, z) > 0.4 ? 'stone' : 'snow'
     if (AIR.snow.value > 0.45 && !this.arena) return 'snow'
     if (this.arena) return 'stone'
     const p = this.paved(x, z)
     if (p > 0.3) return AIR.wet.value > 0.5 && Math.sin(x * 1.7 + z) > 0.2 ? 'wet' : 'stone'
     if (AIR.wet.value > 0.5) return 'wet'
-    return p > -0.6 ? 'dirt' : 'grass'
+    return p > -0.6 || this.era === 'ancient' || this.era === 'field' ? 'dirt' : 'grass'
   }
 
   get braziers(): { x: number; z: number }[] {
-    if (this.era !== 'future' || this.castle !== 'stood') return []
-    return [-6, 6].flatMap((x) => [-18, -30].map((z) => ({ x, z })))
+    return this.fires.spots.filter((f) => f.s > 0.3)
   }
 
   setSky(cloud: number, sunlit: number, flash: number): void {
@@ -298,18 +399,21 @@ export class World {
     return this.clearance(ax, 1.4, az, bx, 1.4, bz) >= 1
   }
 
-  private solid(x: number, z: number, w: number, d: number, h: number): void {
+  solid(x: number, z: number, w: number, d: number, h: number): void {
     this.boxes.push({ x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2, h })
   }
 
   private sky(): THREE.Mesh {
     const m = this.mood
     const mesh = new THREE.Mesh(
-      new THREE.SphereGeometry(240, 24, 16),
+      new THREE.SphereGeometry(240, 32, 20),
       new THREE.ShaderMaterial({
         uniforms: {
-          top: { value: new THREE.Color(m.top) },
-          horizon: { value: new THREE.Color(m.horizon) },
+          photo: { value: sky(m.photo) },
+          storm: { value: sky('overcast_soil') },
+          tint: { value: new THREE.Color(m.tint).multiplyScalar(m.gain) },
+          gloom: { value: new THREE.Color(m.tint).lerp(new THREE.Color(0xffffff), 0.45).multiplyScalar(0.3 + m.gain * 0.36) },
+          place: { value: new THREE.Vector4(Math.atan2(this.sunDir.x, this.sunDir.z), THREE.MathUtils.radToDeg(Math.asin(this.sunDir.y)), skyAzimuth(m.photo) / 360, SKIES[m.photo]) },
           glow: { value: new THREE.Color(m.sunColor) },
           sun: { value: this.sunDir },
           time: this.skyTime,
@@ -318,25 +422,25 @@ export class World {
           ...this.skyMix,
         },
         vertexShader: 'varying vec3 d; void main(){ d = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-        fragmentShader: `varying vec3 d; uniform vec3 top, horizon, glow, sun; uniform float time, stars, cloud, sunlit, flash; uniform vec3 ground;
+        fragmentShader: `varying vec3 d; uniform sampler2D photo, storm; uniform vec3 tint, gloom, glow, sun, ground; uniform vec4 place; uniform float time, stars, cloud, sunlit, flash;
           float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
           float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
             return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
-          void main(){ vec3 v = normalize(d); float y = max(v.y, 0.0);
-            vec3 gloom = mix(vec3(dot(horizon, vec3(0.33))), horizon, 0.35) * 0.5; vec3 hz = mix(gloom, horizon, sunlit); vec3 tp = mix(gloom * 0.55, top, sunlit);
-            vec3 c = mix(hz, tp, pow(y, 0.55));
+          vec3 decode(vec3 e){ e = pow(e, vec3(1.4)); return 0.6 * e / max(vec3(0.03), 1.0 - e); }
+          void main(){ vec3 v = normalize(d); float el = degrees(asin(clamp(v.y, -1.0, 1.0))); float az = atan(v.x, v.z) / 6.2831853;
+            float lifted = el < place.y ? el * place.w / place.y : place.w + (el - place.y) * (90.0 - place.w) / (90.0 - place.y);
+            vec3 clear = decode(texture2D(photo, vec2(az - place.x / 6.2831853 + place.z, 1.0 - (90.0 - max(lifted, -7.0)) / 98.0)).rgb) * tint;
+            vec3 heavy = decode(texture2D(storm, vec2(az + time * 0.0016, 1.0 - (90.0 - max(el, -7.0)) / 98.0)).rgb);
+            float lum = dot(heavy, vec3(0.333));
+            float w = smoothstep(0.4, 0.95, cloud);
             float s = max(dot(v, sun), 0.0);
-            c += glow * (pow(s, 1400.0) * 22.0 + pow(s, 60.0) * 0.7 + pow(s, 8.0) * 0.32) * sunlit * sunlit;
-            vec2 q = v.xz / (y + 0.18) * 1.5 + time * 0.012;
-            float cl = n(q) * 0.5 + n(q * 2.1 + 3.0) * 0.26 + n(q * 4.3) * 0.14 + n(q * 9.1) * 0.07;
-            float low = 0.62 - cloud * 0.42; float dense = smoothstep(low, low + 0.3, cl);
-            float edge = smoothstep(low, low + 0.13, cl) - smoothstep(low + 0.13, low + 0.38, cl) * 0.6;
-            vec3 mass = mix(hz * 0.9, tp * 0.6 + hz * 0.3, dense) * (0.65 + 0.7 * n(q * 3.0 + time * 0.02)) + glow * edge * (0.2 + pow(s, 5.0) * 1.5) * sunlit;
-            mass += vec3(0.75, 0.85, 1.2) * flash * (0.35 + n(q * 1.3 + 9.0) * 1.3);
-            c = mix(c, mass, dense * smoothstep(-0.02, 0.16, v.y) * (0.75 + cloud * 0.22));
+            clear += glow * (pow(s, 1600.0) * 26.0 + pow(s, 90.0) * 0.55 + pow(s, 9.0) * 0.16) * sunlit * sunlit;
+            clear *= mix(0.6, 1.0, sunlit);
             vec2 g = v.xz / (abs(v.y) + 0.4) * 90.0;
-            c += vec3(0.9, 0.95, 1.0) * step(0.994, h(floor(g))) * (1.0 - dense) * smoothstep(0.15, 0.5, v.y) * stars * h(floor(g) + 3.0);
-            c = mix(c, ground, smoothstep(0.0, -0.25, v.y));
+            clear += vec3(0.9, 0.95, 1.0) * step(0.994, h(floor(g))) * smoothstep(0.15, 0.5, v.y) * stars * h(floor(g) + 3.0);
+            vec3 c = mix(clear, heavy * gloom * (0.75 + sunlit * 0.5), w);
+            c += vec3(0.75, 0.85, 1.2) * flash * (0.15 + lum * 1.6);
+            c = mix(c, ground * mix(0.45, 1.0, sunlit), smoothstep(0.0, -0.2, v.y));
             gl_FragColor = vec4(c, 1.0);
           }`,
         side: THREE.BackSide,
@@ -350,41 +454,85 @@ export class World {
   }
 
   private mountains(): void {
-    const rand = rng(this.era === 'final' ? 3 : 12)
-    const seeds = Array.from({ length: 9 }, () => rand() * 6.28)
-    for (let layer = 0; layer < (this.era === 'final' ? 1 : 3); layer++) {
-      const n = 420
-      const rows = 9
-      const g = new THREE.PlaneGeometry(1, 1, n, rows)
-      const p = g.getAttribute('position') as THREE.BufferAttribute
-      const colors = new Float32Array(p.count * 3)
-      const near = new THREE.Color(this.era === 'past' ? 0x5c6f4c : this.era === 'future' ? 0x2c3448 : 0x3a1a20)
-      const haze = new THREE.Color(this.mood.fogColor)
-      const snow = new THREE.Color(this.era === 'past' ? 0xf3e4d2 : 0x9fb0d8)
-      const c = new THREE.Color()
-      const R = 128 + layer * 32
-      for (let y = 0; y <= rows; y++) for (let x = 0; x <= n; x++) {
-        const i = y * (n + 1) + x
-        const a = (x / n) * Math.PI * 2
-        let h = 0
-        for (let k = 0; k < 9; k++) h += Math.abs(Math.sin(a * (2 + k * 3 + layer) + seeds[k] + layer * 2)) / (1.4 + k)
-        const t = y / rows
-        const top = (8 + layer * 13) * (0.35 + h * 0.62)
-        const jag = (Math.sin(a * 97 + t * 13) * Math.cos(a * 61 - t * 9) * 1.7 + Math.sin(a * 211 + layer) * 0.9 + Math.abs(Math.sin(a * 43)) * 2.4) * (0.4 + t)
-        const r = R + t * 16 + jag
-        p.setXYZ(i, Math.sin(a) * r, (1 - t) * 0 + t * (top + jag) - (this.era === 'final' ? 46 : 3), Math.cos(a) * r)
-        c.copy(near).lerp(snow, clamp((t * top - 17) / 12, 0, 0.9)).lerp(haze, 0.66 + layer * 0.12)
-        c.toArray(colors, i * 3)
-      }
-      g.setAttribute('color', new THREE.BufferAttribute(colors, 3))
-      g.computeVertexNormals()
-      const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, fog: false }))
-      m.frustumCulled = false
-      this.group.add(m)
+    if (this.era === 'final' || this.era === 'city' || this.era === 'spire') return
+    const seed = { past: 3, future: 3, ancient: 9, temple: 9, frozen: 15, palace: 15, field: 21 }[this.era]
+    const lattice = (x: number, y: number) => {
+      const v = Math.sin(x * 127.1 + y * 311.7 + seed * 17.3) * 43758.5453
+      return v - Math.floor(v)
     }
+    const noise = (x: number, y: number) => {
+      const xi = Math.floor(x)
+      const yi = Math.floor(y)
+      const u = (x - xi) ** 2 * (3 - 2 * (x - xi))
+      const v = (y - yi) ** 2 * (3 - 2 * (y - yi))
+      return (lattice(xi, yi) * (1 - u) + lattice(xi + 1, yi) * u) * (1 - v) + (lattice(xi, yi + 1) * (1 - u) + lattice(xi + 1, yi + 1) * u) * v
+    }
+    const ridged = (x: number, z: number) => {
+      let h = 0
+      let amp = 1
+      let f = 0.0105
+      let carry = 1
+      for (let k = 0; k < 7; k++) {
+        const r = 1 - Math.abs(noise(x * f + 40 + k * 7, z * f + 40 - k * 5) * 2 - 1)
+        const soft = r * r * (1.6 - 0.6 * r)
+        h += soft * amp * carry
+        carry = clamp(soft * 1.6, 0, 1)
+        amp *= 0.47
+        f *= 2.13
+      }
+      return h * h * 0.62
+    }
+    const desert = this.era === 'ancient' || this.era === 'temple'
+    const cold = this.era === 'frozen' || this.era === 'palace'
+    const around = 560
+    const rows = 64
+    const g = new THREE.PlaneGeometry(1, 1, around, rows)
+    const p = g.getAttribute('position') as THREE.BufferAttribute
+    const uv = g.getAttribute('uv') as THREE.BufferAttribute
+    for (let y = 0; y <= rows; y++) for (let x = 0; x <= around; x++) {
+      const i = y * (around + 1) + x
+      const a = (x / around) * Math.PI * 2
+      const t = 1 - y / rows
+      const r = 92 + t * 116
+      const px = Math.sin(a) * r
+      const pz = Math.cos(a) * r
+      const rise = Math.min(1, t * 2.4) * (desert ? 15 : cold ? 58 : 50)
+      const dunes = desert ? noise(px * 0.018, pz * 0.03) * 1.2 : ridged(px, pz)
+      p.setXYZ(i, px, dunes * rise * (0.35 + t * 0.65) - 4, pz)
+      uv.setXY(i, px * 0.35, pz * 0.35 + p.getY(i) * 0.5)
+    }
+    g.computeVertexNormals()
+    const n = g.getAttribute('normal') as THREE.BufferAttribute
+    const colors = new Float32Array(p.count * 3)
+    const pick = (hexes: Partial<Record<Era, number>>, other: number) => new THREE.Color(hexes[this.era] ?? other)
+    const rock = pick({ past: 0xa08c74, future: 0x767f96, field: 0x7a5f56, ancient: 0xe0b985, temple: 0xd99f72, frozen: 0x8fa3bf, palace: 0x6f86ad }, 0x9a9a9a)
+    const low = pick({ past: 0x6f8248, future: 0x6b7486, field: 0x57463f, ancient: 0xeccb96, temple: 0xe2ad7e, frozen: 0xdfeaf7, palace: 0xa9bddd }, 0x8a8a8a)
+    const snow = pick({ past: 0xfff4e6, future: 0xd8e2f6, field: 0x8f7a72 }, 0xf0f6ff)
+    const c = new THREE.Color()
+    for (let i = 0; i < p.count; i++) {
+      const steep = 1 - n.getY(i)
+      const height = p.getY(i)
+      c.copy(low).lerp(rock, desert ? steep : clamp(steep * 2.4 + height * 0.012 - 0.12, 0, 1))
+      if (!desert && this.era !== 'field') c.lerp(snow, clamp((height - (cold ? 6 : 30)) / 9, 0, 1) * clamp(1.5 - steep * 1.9, 0, 1))
+      c.toArray(colors, i * 3)
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(colors, 3))
+    const maps = mapsOf(desert ? 'sand' : 'rock')
+
+    const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, map: maps.map, normalMap: maps.normalMap, roughness: 1 }))
+    pack(m.material as THREE.Material)
+    ;(m.material as THREE.MeshStandardMaterial).onBeforeCompile = (sh) => {
+      sh.fragmentShader = sh.fragmentShader.replace('#include <fog_fragment>', '#ifdef USE_FOG\n float veil = 1.0 - exp(-pow(vFogDepth * fogDensity * 0.52, 1.35)); gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, min(0.88, veil));\n#endif')
+    }
+    m.frustumCulled = false
+    this.group.add(m)
   }
 
   private paved(x: number, z: number): number {
+    if (this.era === 'city' || this.era === 'spire') return 9
+    if (this.era === 'field') return 0.4 + Math.sin(x * 0.21) * Math.cos(z * 0.17) * 1.6
+    if (this.era === 'ancient' || this.era === 'temple') return Math.max(4.6 - Math.abs(x) + (z > 62 ? -9 : 0), Math.min(18 - Math.abs(x), z < -9 && z > -47 ? 9 : -9))
+    if (this.era === 'frozen' || this.era === 'palace') return Math.max(Math.min(18 - Math.abs(x), z < -11 && z > -47 ? 9 : -9), 7 - Math.hypot(x * 0.55, z - 23), 5 - Math.hypot(x * 0.6, z - 1))
     const bend = Math.sin(z * 0.12) * 1.2
     const road = z > -46 && z < 64 ? 3.1 - Math.abs(x - bend) : -9
     const plaza = 10 - Math.hypot(x, z - 20)
@@ -423,19 +571,24 @@ export class World {
       const x = p.getX(i)
       const z = p.getZ(i)
       const edge = Math.max(Math.abs(x) - 37, Math.abs(z - 4) - 56, 0)
-      p.setY(i, edge > 0 ? Math.min(edge * 0.34, 17) + wobble(x, z) * Math.min(edge * 0.14, 3) : 0)
+      p.setY(i, edge > 0 && this.era !== 'city' && this.era !== 'spire' ? Math.min(edge * 0.34, 17) + wobble(x, z) * Math.min(edge * 0.14, 3) : 0)
       uv.setXY(i, x, z)
       mix[i] = clamp(this.paved(x, z) * 0.45 + 0.5, 0, 1)
     }
     g.setAttribute('paved', new THREE.BufferAttribute(mix, 1))
     g.computeVertexNormals()
-    const grass = mapsOf('grass')
-    const cobble = mapsOf('cobble')
-    const dirt = mapsOf('dirt')
-    const mat = new THREE.MeshStandardMaterial({ ...grass, roughness: 1 })
+    const desert = this.era === 'ancient' || this.era === 'temple'
+    const cold = this.era === 'frozen' || this.era === 'palace'
+    const tech = this.era === 'city' || this.era === 'spire'
+    const field = this.era === 'field'
+    const layers: [Surface & Scan, Surface & Scan, Surface] = desert ? ['sand', 'sand', 'flagstone'] : cold ? ['snow', 'snow', 'ice'] : tech ? ['panel', 'panel', 'panel'] : field ? ['scorched', 'dirt', 'dirt'] : ['grass', 'dirt', 'cobble']
+    const [base, worn, laid] = layers.map((l) => mapsOf(l))
+    const size = layers.map((l) => (l in SCANS ? SCANS[l as Scan] : 5))
+    const mat = new THREE.MeshStandardMaterial({ map: base.map, normalMap: base.normalMap, roughness: 1 })
+    pack(mat)
     mat.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, {
-        cobbleMap: { value: cobble.map }, cobbleN: { value: cobble.normalMap }, dirtMap: { value: dirt.map }, dirtN: { value: dirt.normalMap },
+        cobbleMap: { value: laid.map }, cobbleN: { value: laid.normalMap }, dirtMap: { value: worn.map }, dirtN: { value: worn.normalMap },
         grassTint: { value: new THREE.Color(m.grass) }, pathTint: { value: new THREE.Color(m.path) },
         wet: AIR.wet, uSnow: AIR.snow,
       })
@@ -443,26 +596,30 @@ export class World {
         .replace('void main() {', 'attribute float paved; varying float vPaved; varying vec2 vGround;\nvoid main() {\n vPaved = paved; vGround = position.xz;')
       sh.fragmentShader = sh.fragmentShader
         .replace('void main() {', `uniform sampler2D cobbleMap, cobbleN, dirtMap, dirtN; uniform vec3 grassTint, pathTint; uniform float wet, uSnow; varying float vPaved; varying vec2 vGround;
+          #define H(q) fract(sin(dot(q, vec2(127.1, 311.7))) * 43758.5453)
           float gn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-            #define H(q) fract(sin(dot(q, vec2(127.1, 311.7))) * 43758.5453)
             return mix(mix(H(i), H(i + vec2(1, 0)), f.x), mix(H(i + vec2(0, 1)), H(i + vec2(1, 1)), f.x), f.y); }
+          vec3 spread(sampler2D t, vec2 uv, float k){ return mix(texture2D(t, uv).rgb, texture2D(t, uv * 0.61 + 0.37).rgb, k); }
           void main() {
-          vec2 cu = vGround / 3.4; vec2 du = vGround / 4.0;
-          vec4 cobbleC = texture2D(cobbleMap, cu); vec4 dirtC = texture2D(dirtMap, du);
+          vec2 gu = vGround / ${size[0].toFixed(2)}; vec2 du = vGround / ${size[1].toFixed(2)}; vec2 cu = vGround / ${size[2].toFixed(2)};
+          float swap = smoothstep(0.35, 0.65, gn(vGround * 0.21 + 3.0));
+          vec3 cobbleC = texture2D(cobbleMap, cu).rgb; vec3 dirtC = spread(dirtMap, du, swap); vec3 baseC = spread(map, gu, swap);
+          vec3 cobbleR = texture2D(cobbleN, cu).rgb; vec3 dirtR = spread(dirtN, du, swap); vec3 baseR = spread(normalMap, gu, swap);
           float broad = gn(vGround * 0.35) * 0.6 + gn(vGround * 1.7) * 0.4;
-          float edge = vPaved + (broad - 0.5) * 0.55 + (dirtC.g - 0.5) * 0.4;
-          float wDirt = smoothstep(0.32, 0.5, edge);
-          float wCobble = smoothstep(0.62, 0.8, edge + (cobbleC.g - 0.5) * 0.5) * smoothstep(0.28, 0.5, gn(vGround * 0.22 + 7.0) + 0.22);
-          float puddle = wet * smoothstep(0.6, 0.7, gn(vGround * 0.28 + 20.0)) * wDirt;`)
-        .replace('#include <map_fragment>', `vec3 gc = texture2D(map, vMapUv).rgb * grassTint * (0.72 + broad * 0.6);
-          vec3 dc = dirtC.rgb * pathTint * 0.78;
-          vec3 cc = cobbleC.rgb * pathTint * 1.12;
+          float edge = vPaved + (broad - 0.5) * 0.55 + (dirtC.g - 0.6) * 0.5;
+          float wDirt = smoothstep(0.32, 0.52, edge);
+          float wCobble = smoothstep(0.6, 0.78, edge + (cobbleC.g - 0.6) * 0.9) * ${tech ? '1.0' : 'smoothstep(0.24, 0.46, gn(vGround * 0.22 + 7.0) + 0.22)'};
+          float puddle = wet * smoothstep(0.6, 0.7, gn(vGround * 0.28 + 20.0) - (cobbleC.g - 0.6) * 0.12 * wCobble) * wDirt;`)
+        .replace('#include <map_fragment>', `vec3 gc = baseC * grassTint * (0.8 + broad * 0.42);
+          vec3 dc = dirtC * pathTint * 0.92;
+          vec3 cc = cobbleC * pathTint * 1.08;
           diffuseColor.rgb = mix(mix(gc, dc, wDirt), cc, wCobble) * (1.0 - puddle * 0.6) * (1.0 - wet * 0.34);
-          float drift = smoothstep(0.75 - uSnow * 0.62, 0.95 - uSnow * 0.62, broad + (gc.g - 0.4) * 0.5) * smoothstep(0.02, 0.3, uSnow) * (1.0 - wCobble * 0.35);
+          float drift = smoothstep(0.75 - uSnow * 0.62, 0.95 - uSnow * 0.62, broad + (baseC.g - 0.55) * 0.6) * smoothstep(0.02, 0.3, uSnow) * (1.0 - wCobble * 0.35);
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.82, 0.88, 0.98), drift);`)
-        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(0.95, mix(0.92, 0.66, wCobble), wDirt) * (1.0 - wet * 0.42); roughnessFactor = mix(roughnessFactor, 0.06, puddle);')
-        .replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps.replace('vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;', `vec3 mapN = mix(mix(texture2D(normalMap, vNormalMapUv).xyz, texture2D(dirtN, du).xyz, wDirt), texture2D(cobbleN, cu).xyz, wCobble) * 2.0 - 1.0;
-          mapN = mix(mapN, vec3(0.0, 0.0, 1.0), puddle * 0.95);`))
+        .replace('#include <roughnessmap_fragment>', `float roughnessFactor = mix(mix(baseR.b, dirtR.b, wDirt), ${cold ? '0.14 + (1.0 - cobbleC.g) * 0.4' : tech ? 'cobbleR.b * 0.62' : 'cobbleR.b'}, wCobble) * (1.0 - wet * 0.42);
+          roughnessFactor = mix(roughnessFactor, 0.05, puddle);`)
+        .replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps.replace('vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;', `vec3 mapN = mix(mix(baseR, dirtR, wDirt), cobbleR, wCobble) * 2.0 - 1.0;
+          mapN.xy *= 1.0 - max(puddle * 0.95, drift * 0.6);`))
     }
     const mesh = new THREE.Mesh(g, mat)
     mesh.receiveShadow = true
@@ -512,12 +669,18 @@ export class World {
       b.box(STONE, 0.9, 3.2, 0.9, { p: [x - facing * w * 0.3, 5, z - d * 0.28], vary: 0.12 })
       const fx = x + (facing * w) / 2
       b.box({ hex: 0x6a4527, mat: 'wood' }, 0.14, 2.1, 1.2, { p: [fx + facing * 0.05, 1.55, z] })
+      for (const e of [-0.72, 0.72]) b.box(TIMBER, 0.34, 2.4, 0.2, { p: [fx + facing * 0.14, 1.7, z + e] })
+      b.box(TIMBER, 0.42, 0.24, 1.75, { p: [fx + facing * 0.16, 2.88, z] })
+      b.prism(roof, 2.2, 0.62, 1.1, { p: [fx + facing * 0.5, 3.02, z], r: [0, Math.PI / 2, 0] })
       for (const y of [1, 2.1]) b.box(IRON, 0.05, 0.07, 0.95, { p: [fx + facing * 0.13, y, z] })
       b.torus(IRON, 0.07, 0.013, { p: [fx + facing * 0.15, 1.5, z + 0.42], r: [0, Math.PI / 2, 0], seg: 12 })
       b.box(STONE, 1, 0.28, 1.6, { p: [fx + facing * 0.4, 0.14, z] })
       for (const dz of [-d * 0.3, d * 0.3]) {
-        b.box(TIMBER, 0.12, 1.05, 1.15, { p: [fx + facing * 0.02, 2.2, z + dz] })
-        b.box(era === 'past' ? lamp(0x9a7038) : lamp(0xffab4a), 0.14, 0.8, 0.9, { p: [fx + facing * 0.04, 2.2, z + dz] })
+        for (const e of [-1, 1]) {
+          b.box(TIMBER, 0.24, 1.2, 0.14, { p: [fx + facing * 0.1, 2.2, z + dz + e * 0.52] })
+          b.box(TIMBER, e > 0 ? 0.26 : 0.42, 0.14, 1.3, { p: [fx + facing * (e > 0 ? 0.11 : 0.18), 2.2 + e * 0.52, z + dz] })
+        }
+        b.box(era === 'past' ? lamp(0x9a7038) : lamp(0xffab4a), 0.05, 0.9, 0.92, { p: [fx - facing * 0.0, 2.2, z + dz] })
         b.box(TIMBER, 0.05, 0.85, 0.06, { p: [fx + facing * 0.13, 2.2, z + dz] })
         b.box(TIMBER, 0.05, 0.06, 0.95, { p: [fx + facing * 0.13, 2.2, z + dz] })
         for (const e of [-0.72, 0.72]) b.box({ hex: era === 'past' ? 0x567a72 : 0x4a5060, mat: 'wood' }, 0.06, 1, 0.44, { p: [fx + facing * 0.09, 2.2, z + dz + e] })
@@ -545,7 +708,8 @@ export class World {
         b.cyl(IRON, 0.02, 0.26, 0.2, 4, { p: [x, 3.18, z] })
         b.box(IRON, 0.32, 0.05, 0.32, { p: [x, 2.7, z] })
         for (const [u, v] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) b.box(IRON, 0.025, 0.4, 0.025, { p: [x + u * 0.13, 2.9, z + v * 0.13] })
-        b.ball(lamp(0xffab4a), 0.085, { p: [x, 2.87, z], s: [1, 1.35, 1] })
+        b.cyl({ hex: 0xf3e3c0, mat: 'skin' }, 0.035, 0.04, 0.12, 8, { p: [x, 2.78, z] })
+        this.flames.push({ x, y: 2.83, z, s: 0.15 })
         this.rounds.push({ x, z, r: 0.15 })
       }
     }
@@ -718,7 +882,7 @@ export class World {
       for (const s of [-1, 1]) {
         b.box(stone, 1.6, H + 2.4, 3, { p: [s * 4, (H + 2.4) / 2, -12], vary: 0.07 })
         add(s * 4, -12, 1.6, 3, H + 2.4)
-        b.box(flag, 1.1, 3.4, 0.08, { p: [s * 4, H - 0.6, -10.4] })
+        b.banner(0xa3202e, 1.2, 3.6, { p: [s * 4, H - 0.6, -10.34] })
         b.cyl(GOLD, 0.24, 0.24, 0.1, 24, { p: [s * 4, H - 0.2, -10.34], r: [Math.PI / 2, 0, 0] })
       }
       b.box(stone, 6.6, H - 2.6, 2.4, { p: [0, 4.4 + (H - 2.6) / 2, -12], vary: 0.07 })
@@ -737,7 +901,7 @@ export class World {
       for (const s of [-1, 1]) b.box(stone, 0.5, 4, 0.5, { p: [s * 1.74, 2, -40.35] })
       b.cyl(TIMBER, 1.5, 1.5, 0.3, 24, { p: [0, 4, -40.4], r: [Math.PI / 2, 0, 0] })
       for (const x of [-5, -2.6, 2.6, 5]) b.box(future ? lamp(0xff5a30) : lamp(0xc98a40), 0.7, 1.6, 0.1, { p: [x, kh * 0.65, -40.46] })
-      for (const s of [-1, 1]) b.box(flag, 1.7, 5, 0.1, { p: [s * 3.8, 5, -40.3] })
+      for (const s of [-1, 1]) b.banner(0xa3202e, 1.8, 5.2, { p: [s * 3.8, 5, -40.2] })
       add(0, -44, 15, 7, kh)
       for (const s of [-1, 1]) {
         b.box(TIMBER, 4, 2.6, 6, { p: [s * 14.6, 1.3, -22], vary: 0.08 })
@@ -747,7 +911,7 @@ export class World {
       if (future) {
         for (const x of [-6, 6]) for (const z of [-18, -30]) {
           b.lathe(IRON, [[0.3, 0], [0.08, 0.16], [0.06, 0.7], [0.36, 1.0], [0.4, 1.14]], { p: [x, 0, z] })
-          for (let k = 0; k < 5; k++) b.cyl(lamp(k % 2 ? 0xff7a2a : 0xffb84a), 0.001, 0.13, 0.5 + k * 0.08, 7, { p: [x + Math.sin(k * 1.3) * 0.13, 1.35, z + Math.cos(k * 1.3) * 0.13] })
+          for (let k = 0; k < 6; k++) b.tube({ hex: 0x33251c, mat: 'bark' }, [[x + Math.sin(k) * 0.3, 1.05, z + Math.cos(k) * 0.3], [x, 1.22, z], [x - Math.sin(k) * 0.16, 1.3, z - Math.cos(k) * 0.16]], 0.045)
           rounds.push({ x, z, r: 0.4 })
         }
       }
@@ -816,7 +980,7 @@ export class World {
       b.box(MARBLE, 2.2, 0.5, 2.2, { p: [x, 0.25, z], r: [0, a, 0] })
       b.torus(GOLD, 0.88, 0.07, { p: [x, 0.62, z], r: [Math.PI / 2, 0, 0] })
       if (i % 3 === 0) {
-        b.box(FLAG, 0.03, 2.8, 1.2, { p: [x * 0.955, Math.max(2, h - 1.3), z * 0.955], r: [0, a + Math.PI / 2, 0] })
+        b.banner(0xa3202e, 1.3, 3, { p: [x * 0.955, Math.max(2, h - 1.3), z * 0.955], r: [0, a, 0] })
       }
       this.rounds.push({ x, z, r: 1.1 })
     }

@@ -152,8 +152,9 @@ export class Weather {
   constructor(private world: World, private view: View, private audio: Audio, density: number) {
     this.rain = new Fall(0, Math.round(5200 * density), 0.014, 0.62, 0xb9cce4, 0.42)
     this.flakes = new Fall(1, Math.round(4200 * density), 0.06, 0.06, 0xe9f1ff, 0.9)
-    const ember = world.era === 'final'
-    this.debris = new Fall(ember ? 1 : 2, Math.round(ember ? 900 * density : 170), ember ? 0.05 : 0.12, ember ? 0.05 : 0.17, ember ? 0xff8040 : world.era === 'past' ? 0xc77a2a : 0x6a6470, 1)
+    const ember = world.era === 'final' || world.era === 'field'
+    const dust = world.era === 'ancient' || world.era === 'temple'
+    this.debris = new Fall(ember || dust ? 1 : 2, Math.round(ember ? 900 * density : dust ? 1500 * density : world.era === 'past' ? 170 : world.era === 'future' ? 60 : 2), ember ? 0.05 : dust ? 0.03 : 0.12, ember ? 0.05 : dust ? 0.03 : 0.17, ember ? 0xff8040 : dust ? 0xe8c48e : world.era === 'past' ? 0xc77a2a : 0x6a6470, 1)
     if (ember) this.debris.mesh.material.uniforms.color.value.multiplyScalar(3)
     this.splashes = new Splashes(Math.round(420 * density))
     this.group.add(this.rain.mesh, this.flakes.mesh, this.debris.mesh, this.splashes.mesh, this.light, this.light.target)
@@ -232,7 +233,7 @@ export class Weather {
     const wx = 1.2 + n.wind * 7 * gust
     this.rain.update(dt, n.rain, focus, wx * 0.8, -19, wx * 0.35)
     this.flakes.update(dt, n.snow, focus, wx * 0.8, -1.6 - n.wind * 1.4, wx * 0.4)
-    this.debris.update(dt, n.debris, focus, wx, this.world.era === 'final' ? 0.7 : -0.55, wx * 0.5)
+    this.debris.update(dt, n.debris, focus, wx, this.world.era === 'final' || this.world.era === 'field' ? 0.7 : -0.55, wx * 0.5)
     this.splashes.update(dt, this.world.arena ? 0 : n.rain, focus)
 
     if (n.bolts > 0.01 && (this.wait -= dt * n.bolts) < 0) {

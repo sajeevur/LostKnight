@@ -1,5 +1,5 @@
 import { build, context } from 'esbuild'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 
 const serve = process.argv.includes('--serve')
 
@@ -13,7 +13,6 @@ const inlineHtml = {
       const html = template
         .replace('/*STYLE*/', () => text('.css'))
         .replace('/*SCRIPT*/', () => text('.js').replaceAll('</script', '<\\/script'))
-      await mkdir('dist', { recursive: true })
       await writeFile('dist/index.html', html)
     })
   },
@@ -32,6 +31,10 @@ const options = {
   define: { DEV: String(serve || process.argv.includes('--dev')) },
   plugins: [inlineHtml],
 }
+
+await rm('dist', { recursive: true, force: true })
+await mkdir('dist', { recursive: true })
+await cp('public', 'dist/assets', { recursive: true })
 
 if (serve) {
   const ctx = await context(options)

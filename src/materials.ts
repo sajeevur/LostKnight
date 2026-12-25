@@ -1,8 +1,8 @@
 import * as THREE from 'three'
+import { SCANS, scan, type Maps, type Scan } from './assets'
 
 export type Surface =
-  | 'plain' | 'stone' | 'cobble' | 'plaster' | 'wood' | 'thatch' | 'slate' | 'bark' | 'dirt' | 'grass' | 'rock'
-  | 'marble' | 'cloth' | 'leather' | 'steel' | 'mail' | 'brass' | 'skin' | 'glow'
+  | Scan | 'plain' | 'marble' | 'ice' | 'facade' | 'banner' | 'cloth' | 'leather' | 'steel' | 'mail' | 'brass' | 'skin' | 'glow'
 
 export const AIR = {
   time: { value: 0 },
@@ -91,8 +91,6 @@ function voronoi(n: number, seed: number): Cells {
 interface Texel { h: number; r: number; g: number; b: number; rough: number }
 type Shader = (x: number, y: number, o: Texel) => void
 
-export interface Maps { map: THREE.Texture; normalMap: THREE.Texture; roughnessMap: THREE.Texture }
-
 const smooth = (a: number, b: number, v: number) => {
   const t = Math.min(1, Math.max(0, (v - a) / (b - a)))
   return t * t * (3 - 2 * t)
@@ -151,6 +149,34 @@ function bake(repeat: number, strength: number, shader: Shader): Maps {
 
 const maps = new Map<Surface, Maps>()
 
+THREE.ShaderChunk.normal_fragment_maps = THREE.ShaderChunk.normal_fragment_maps.replace(
+  'vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;',
+  `vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;
+  #ifdef PACKED
+    mapN.z = sqrt(max(0.04, 1.0 - dot(mapN.xy, mapN.xy)));
+  #endif`,
+)
+THREE.ShaderChunk.roughnessmap_fragment = `${THREE.ShaderChunk.roughnessmap_fragment}
+#ifdef PACKED
+  roughnessFactor *= texture2D( normalMap, vNormalMapUv ).b;
+#endif`
+
+export async function prepareSurfaces(names: Scan[]): Promise<void> {
+  for (const [name, m] of maps) {
+    if (!(name in SCANS) || names.includes(name as Scan)) continue
+    m.map.dispose()
+    m.normalMap.dispose()
+    maps.delete(name)
+    for (const user of [name, ...(name === 'panel' ? ['facade'] : [])] as Surface[]) {
+      cache.get(user)?.dispose()
+      cache.delete(user)
+    }
+  }
+  await Promise.all(names.filter((n) => !maps.has(n)).map(async (n) => {
+    maps.set(n, await scan(n))
+  }))
+}
+
 export function bakeSteps(): (() => void)[] {
   let A: Float32Array
   let B: Float32Array
@@ -174,123 +200,6 @@ export function bakeSteps(): (() => void)[] {
       V = voronoi(12, 5)
       W = voronoi(40, 8)
     },
-    set('stone', 3.2, 5, (x, y, o) => {
-      const row = Math.floor(y / 64)
-      const wob = (at(B, x, y) - 0.5) * 9
-      const sx = x + row * 57 + wob
-      const width = 128
-      const col = ((Math.floor(sx / width) % 4) + 4) % 4
-      const lx = (((sx % width) + width) % width)
-      const ly = (((y + wob) % 64) + 64) % 64
-      const e = Math.min(lx, width - lx, ly, 64 - ly)
-      const block = smooth(1.5, 9, e)
-      const id = hash(col, row, 3)
-      const chip = smooth(0.62, 0.75, at(A, x + 90, y))
-      o.h = block * (0.7 + id * 0.35) + at(B, x, y) * 0.35 + at(C, x, y) * 0.2 - chip * 0.35
-      const v = (0.62 + id * 0.24 + (at(A, x, y) - 0.5) * 0.45 + (at(C, x, y) - 0.5) * 0.25) * (0.5 + block * 0.5)
-      const moss = smooth(0.56, 0.72, at(A, x + 200, y + 60)) * (1.1 - block * 0.6)
-      o.r = v * (1 - moss * 0.35)
-      o.g = v * (1 - moss * 0.12)
-      o.b = v * (0.97 - moss * 0.5)
-      o.rough = 0.82 + at(B, x, y) * 0.18
-    }),
-    set('cobble', 3.4, 6, (x, y, o) => {
-      const i = (y & M) * S + (x & M)
-      const dome = smooth(0.03, 0.45, V.edge[i])
-      const v = 0.5 + V.id[i] * 0.3 + (at(B, x, y) - 0.5) * 0.35
-      o.h = dome * 1.1 + at(C, x, y) * 0.2
-      const k = smooth(0.02, 0.16, V.edge[i])
-      o.r = v * (0.45 + 0.55 * k)
-      o.g = v * (0.43 + 0.56 * k)
-      o.b = v * (0.38 + 0.6 * k)
-      o.rough = 0.95 - dome * 0.3
-    }),
-    set('plaster', 3, 3, (x, y, o) => {
-      const crack = 1 - smooth(0, 0.03, Math.abs(at(A, x, y) - 0.5))
-      const stain = at(A, x + 77, y * 2)
-      o.h = at(B, x, y) * 0.6 + at(C, x, y) * 0.3 - crack * 0.12
-      const v = 0.8 + (at(B, x, y) - 0.5) * 0.22 + (stain - 0.5) * 0.34
-      o.r = v
-      o.g = v * (0.99 - (1 - stain) * 0.05)
-      o.b = v * (0.97 - (1 - stain) * 0.12)
-      o.rough = 0.92
-    }),
-    set('wood', 1.6, 4, (x, y, o) => {
-      const plank = Math.floor(y / 128)
-      const g = at(B, (x >> 2) + plank * 91, y * 3 + Math.floor(at(A, x, y) * 40))
-      const fine = at(C, x >> 3, y * 2)
-      const seam = smooth(0, 5, Math.min(y & 127, 127 - (y & 127)))
-      o.h = g * 0.8 + fine * 0.4 + seam * 0.7
-      const v = (0.5 + g * 0.45 + fine * 0.15 + hash(plank, 1, 2) * 0.12) * (0.45 + seam * 0.55)
-      o.r = v
-      o.g = v * 0.95
-      o.b = v * 0.88
-      o.rough = 0.72 + g * 0.25
-    }),
-    set('thatch', 1.8, 7, (x, y, o) => {
-      const s = at(C, x * 2, y >> 4)
-      const t = at(B, x * 3, y >> 2)
-      const layer = 1 - (((y % 128) + 128) % 128) / 128
-      o.h = s * 1.1 + t * 0.6 + layer * 0.9
-      const v = 0.42 + s * 0.42 + t * 0.25 - (layer < 0.08 ? 0.25 : 0)
-      o.r = v
-      o.g = v * 0.95
-      o.b = v * 0.78
-      o.rough = 0.96
-    }),
-    set('slate', 2.4, 6, (x, y, o) => {
-      const row = Math.floor(y / 64)
-      const sx = x + (row & 1) * 32
-      const id = hash(Math.floor((sx & M) / 64), row, 8)
-      const lx = sx & 63
-      const ly = y & 63
-      const e = smooth(0, 4, Math.min(lx, 63 - lx))
-      const lip = ly / 64
-      o.h = (1 - lip) * 1.6 * e + at(B, x, y) * 0.3 + id * 0.3
-      const v = (0.55 + id * 0.35 + (at(A, x, y) - 0.5) * 0.35) * (0.55 + 0.45 * e) * (ly > 58 ? 0.55 : 1)
-      o.r = v
-      o.g = v * 0.97
-      o.b = v * 0.95
-      o.rough = 0.75 + id * 0.2
-    }),
-    set('bark', 1.2, 8, (x, y, o) => {
-      const r = at(B, x * 2, y >> 1)
-      const ridge = 1 - Math.abs(r - 0.5) * 2.6
-      o.h = ridge + at(C, x, y) * 0.4
-      grey(o, 0.35 + ridge * 0.4 + at(A, x, y) * 0.25)
-      o.b *= 0.9
-      o.rough = 0.95
-    }),
-    set('dirt', 4, 4, (x, y, o) => {
-      const i = (y & M) * S + (x & M)
-      const peb = smooth(0.25, 0.6, W.edge[i]) * (W.id[i] > 0.72 ? 1 : 0)
-      const v = 0.52 + at(A, x, y) * 0.4 + (at(C, x, y) - 0.5) * 0.3
-      o.h = at(B, x, y) * 0.6 + at(C, x, y) * 0.4 + peb * 0.7
-      o.r = v * (1 - peb * 0.05) + peb * 0.08
-      o.g = v * 0.95 + peb * 0.1
-      o.b = v * 0.86 + peb * 0.15
-      o.rough = 0.95 - peb * 0.15
-    }),
-    set('grass', 5, 4, (x, y, o) => {
-      const s = at(C, x * 2, y)
-      const v = 0.42 + s * 0.4 + (at(A, x, y) - 0.5) * 0.5
-      const dry = smooth(0.45, 0.7, at(B, x + 30, y))
-      o.h = s + at(B, x, y) * 0.5
-      o.r = v * (0.9 + dry * 0.35)
-      o.g = v
-      o.b = v * (0.8 - dry * 0.15)
-      o.rough = 0.97
-    }),
-    set('rock', 3, 7, (x, y, o) => {
-      const strata = at(A, x >> 1, y * 2)
-      const c = Math.abs(at(B, x, y) - 0.5) * 2
-      o.h = strata * 1.4 + c * 0.7 + at(C, x, y) * 0.3
-      const v = 0.45 + strata * 0.45 + c * 0.2
-      o.r = v
-      o.g = v * 0.98
-      o.b = v * 0.96
-      o.rough = 0.9
-    }),
     set('marble', 4, 1.2, (x, y, o) => {
       const vein = 1 - smooth(0, 0.05, Math.abs(at(A, x + Math.floor(at(B, x, y) * 60), y) - 0.5))
       o.h = at(B, x, y) * 0.4 - vein * 0.2
@@ -299,6 +208,17 @@ export function bakeSteps(): (() => void)[] {
       o.g = v * 0.96 - vein * 0.28
       o.b = v * 0.92 - vein * 0.28
       o.rough = 0.32 + at(B, x, y) * 0.4 + vein * 0.2
+    }),
+    set('ice', 5, 2.4, (x, y, o) => {
+      const crack = 1 - smooth(0.0, 0.035, V.edge[(y & M) * S + (x & M)])
+      const vein = 1 - smooth(0, 0.03, Math.abs(at(A, x, y) - 0.5))
+      const frost = smooth(0.45, 0.75, at(B, x + 9, y))
+      o.h = at(A, x, y) * 0.9 - crack * 0.5 + frost * 0.2
+      const v = 0.62 + at(A, x, y) * 0.3 + frost * 0.16 + crack * 0.22 + vein * 0.12
+      o.r = v * 0.86
+      o.g = v * 0.97
+      o.b = Math.min(1, v * 1.06)
+      o.rough = 0.1 + frost * 0.5 + crack * 0.3
     }),
     set('cloth', 0.3, 2.2, (x, y, o) => {
       const wx = Math.sin((x / S) * Math.PI * 2 * 48)
@@ -356,6 +276,26 @@ export function bakeSteps(): (() => void)[] {
 
 const cache = new Map<Surface, THREE.Material>()
 
+const EXTRA: Partial<Record<Surface, string>> = {
+  ice: `float edgeOn = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 2.0);
+    totalEmissiveRadiance += vColor * vec3(0.05, 0.2, 0.32) * (0.35 + edgeOn * 1.6);`,
+  facade: `vec3 face = inverseTransformDirection(normalize(vNormal), viewMatrix); vec2 grid = abs(face.x) > abs(face.z) ? vPlace.zy : vPlace.xy;
+    if (abs(face.y) < 0.5 && vPlace.y > 3.6) {
+      vec2 pane = grid / vec2(1.5, 2.3); vec2 id = floor(pane); vec2 f = fract(pane);
+      float key = fract(sin(dot(id, vec2(12.9898, 78.233)) + floor(vPlace.x / 9.0) * 3.1) * 43758.5453);
+      vec3 look = normalize(vViewPosition); vec2 slide = (viewMatrix * vec4(abs(face.x) > abs(face.z) ? vec3(0, 0, 1) : vec3(1, 0, 0), 0.0)).xyz.xy * look.xy * 0.16;
+      vec2 inner = f + slide; float frame = step(0.1, f.x) * step(f.x, 0.9) * step(0.14, f.y) * step(f.y, 0.88);
+      float room = step(0.16, inner.x) * step(inner.x, 0.84) * step(0.2, inner.y) * step(inner.y, 0.82);
+      float on = step(0.58, key); vec3 lampColor = key > 0.9 ? vec3(1.0, 0.25, 0.55) : key > 0.74 ? vec3(1.0, 0.72, 0.4) : vec3(0.35, 0.8, 1.0);
+      diffuseColor.rgb *= mix(1.0, 0.22, frame); roughnessFactor = mix(roughnessFactor, 0.08, frame);
+      totalEmissiveRadiance += lampColor * on * frame * mix(0.12, 0.95, room) * (0.55 + 0.45 * inner.y) * (0.5 + key);
+    }`,
+}
+
+export function pack(m: THREE.Material): void {
+  Object.assign(m, { defines: { STANDARD: '', PACKED: '' } })
+}
+
 export function surface(name: Surface): THREE.Material {
   const hit = cache.get(name)
   if (hit) return hit
@@ -382,9 +322,19 @@ export function surface(name: Surface): THREE.Material {
           float grain = fract(sin(dot(floor(vPlace.xz * 14.0), vec2(12.9, 78.2))) * 43758.5);
           float cap = smoothstep(0.42, 0.72, upward + (grain - 0.5) * 0.16) * uSnow;
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.91, 1.0), cap);
-          roughnessFactor = mix(roughnessFactor, 0.8, cap);`)
+          roughnessFactor = mix(roughnessFactor, 0.8, cap);
+          ${EXTRA[name] ?? ''}`)
+      if (name === 'banner') {
+        s.uniforms.uTime = AIR.time
+        s.uniforms.uForce = AIR.force
+        s.vertexShader = s.vertexShader
+          .replace('void main() {', 'uniform float uTime, uForce;\nvoid main() {')
+          .replace('#include <begin_vertex>', `vec3 transformed = position; float loose = smoothstep(0.0, 1.0, vColorFree()); float ph = uTime * 2.4 + position.x * 1.7 + position.z * 1.7 - position.y * 1.9;
+            transformed += normal * (sin(ph) * 0.13 + sin(ph * 2.3 + 1.0) * 0.05) * loose * (0.5 + uForce * 1.7); transformed.x += uForce * loose * 0.12;`)
+          .replace('uniform float uTime, uForce;', 'uniform float uTime, uForce; attribute float hang; float vColorFree(){ return hang; }')
+      }
     }
-    m.customProgramCacheKey = () => 'world'
+    m.customProgramCacheKey = () => (EXTRA[name] || name === 'banner' ? `world-${name}` : 'world')
   }
   cache.set(name, m)
   return m
@@ -392,19 +342,77 @@ export function surface(name: Surface): THREE.Material {
 
 export function makeSurface(name: Surface): THREE.Material {
   if (name === 'glow') return new THREE.MeshBasicMaterial({ vertexColors: true, color: new THREE.Color(2.6, 2.6, 2.6), toneMapped: true })
+  const maps_ = maps.get(name === 'facade' ? 'panel' : name === 'banner' ? 'cloth' : name)
   const metal = name === 'steel' || name === 'mail' || name === 'brass'
-  const cloth = name === 'cloth' || name === 'mail' || name === 'steel'
+  const cloth = name === 'cloth' || name === 'mail' || name === 'steel' || name === 'banner'
   return new THREE.MeshStandardMaterial({
     vertexColors: true,
-    metalness: metal ? (name === 'mail' ? 0.85 : 1) : 0,
+    metalness: metal ? (name === 'mail' ? 0.85 : 1) : name === 'panel' || name === 'facade' ? 0.45 : 0,
     roughness: name === 'plain' ? 0.8 : 1,
     side: cloth ? THREE.DoubleSide : THREE.FrontSide,
-    ...(maps.get(name) ?? {}),
+    ...(maps_ ?? {}),
+    ...(name in SCANS || name === 'facade' ? { defines: { STANDARD: '', PACKED: '' } } : {}),
   })
 }
 
 export function mapsOf(name: Surface): Maps {
   return maps.get(name)!
+}
+
+let strands: THREE.CanvasTexture | null = null
+
+function strandTexture(): THREE.CanvasTexture {
+  if (strands) return strands
+  const c = document.createElement('canvas')
+  c.width = c.height = 512
+  const x = c.getContext('2d')!
+  x.lineCap = 'round'
+  for (let i = 0; i < 330; i++) {
+    const px = 6 + Math.random() * 500
+    const v = 95 + Math.random() * 160
+    const y0 = Math.random() ** 1.5 * 110
+    const y1 = 512 - Math.random() ** 1.6 * 230
+    const w = 1 + Math.random() * 2.6
+    const bend = (Math.random() - 0.5) * 26
+    const sweep = (Math.random() - 0.5) * 44
+    x.strokeStyle = `rgb(${v},${v},${v})`
+    for (let k = 0; k < 9; k++) {
+      const t0 = k / 9
+      const t1 = (k + 1) / 9
+      x.lineWidth = Math.max(0.5, w * (1 - 0.75 * t0 * t0))
+      x.beginPath()
+      x.moveTo(px + bend * t0 * (1 - t0) * 2 + sweep * t0 * t0, y0 + (y1 - y0) * t0)
+      x.lineTo(px + bend * t1 * (1 - t1) * 2 + sweep * t1 * t1, y0 + (y1 - y0) * t1)
+      x.stroke()
+    }
+  }
+  strands = new THREE.CanvasTexture(c)
+  strands.colorSpace = THREE.SRGBColorSpace
+  strands.flipY = false
+  strands.anisotropy = 8
+  return strands
+}
+
+export function hairMaterial(color: THREE.Color): THREE.Material {
+  const m = new THREE.MeshStandardMaterial({ map: strandTexture(), color, alphaTest: 0.4, alphaToCoverage: true, side: THREE.DoubleSide, roughness: 0.62 })
+  m.onBeforeCompile = (s) => {
+    s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0'))
+  }
+  m.customProgramCacheKey = () => 'hair'
+  return m
+}
+
+export function skinMaterial(h: { map: THREE.Texture; normalMap: THREE.Texture; roughnessMap: THREE.Texture }, tint: number): THREE.Material {
+  const m = new THREE.MeshStandardMaterial({ map: h.map, normalMap: h.normalMap, roughnessMap: h.roughnessMap, color: tint })
+  m.onBeforeCompile = (s) => {
+    s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+      #if NUM_DIR_LIGHTS > 0
+      float turn = dot(normal, directionalLights[0].direction);
+      reflectedLight.directDiffuse += diffuseColor.rgb * directionalLights[0].color * vec3(0.085, 0.026, 0.016) * smoothstep(-0.4, 0.1, turn) * (1.0 - smoothstep(0.1, 0.6, turn));
+      #endif`)
+  }
+  m.customProgramCacheKey = () => 'skin'
+  return m
 }
 
 export interface CharacterUniforms {

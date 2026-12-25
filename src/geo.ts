@@ -94,6 +94,13 @@ export class Builder {
     }
     if (o.noise || o.shape) smoothNormals(g)
     this.project(g, mat, wrap)
+    if (mat === 'banner') {
+      g.computeBoundingBox()
+      const { min, max } = g.boundingBox!
+      const hang = new Float32Array(p.count)
+      for (let i = 0; i < p.count; i++) hang[i] = (max.y - p.getY(i)) / (max.y - min.y)
+      g.setAttribute('hang', new THREE.BufferAttribute(hang, 1))
+    }
     if (this.bind) this.skin(g, o)
     matrix.compose(pos.set(...(o.p ?? [0, 0, 0])), quat.setFromEuler(euler.set(...(o.r ?? [0, 0, 0]))), unit)
     g.applyMatrix4(matrix)
@@ -247,6 +254,19 @@ export class Builder {
     const g = new THREE.ExtrudeGeometry(shape, { depth: d, bevelEnabled: false })
     g.translate(0, 0, -d / 2)
     return this.add(g, paint, o)
+  }
+
+  banner(hex: number, w: number, h: number, o: PartOptions = {}): this {
+    const g = new THREE.PlaneGeometry(w, h, 8, 14)
+    const p = g.getAttribute('position') as THREE.BufferAttribute
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i)
+      const y = p.getY(i)
+      if (y < -h * 0.499) p.setY(i, y + (Math.abs(x) / w) * h * 0.16)
+      p.setZ(i, Math.sin((x / w) * 14) * 0.035)
+    }
+    g.computeVertexNormals()
+    return this.add(g, { hex, mat: 'banner' }, o)
   }
 
   build(): Map<Surface, THREE.BufferGeometry> {

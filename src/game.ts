@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import type { Audio } from './audio'
+import type { Audio, Place } from './audio'
 import { Foe, Soldier, Warden, type FoeKind } from './foes'
 import { Fx } from './fx'
 import { angleDelta, Builder, clamp, damp } from './geo'
@@ -12,12 +12,14 @@ import { freshSave, storeSave, type Save, type Settings } from './save'
 import type { Hud, Hint } from './ui'
 import { TIERS, type View } from './view'
 import { Weather } from './weather'
-import { World } from './world'
+import { World, type Era } from './world'
 
 interface Shot { mesh: THREE.Object3D; vel: THREE.Vector3; damage: number; life: number; kind: 'arrow' | 'hand'; owner: Foe }
 interface Wave { x: number; z: number; r: number; hit: boolean; mesh: THREE.Mesh }
 interface Pickup { mesh: THREE.Object3D; kind: 'crystal' | 'heart'; age: number }
 interface Person { rig: Rig; x: number; z: number; yaw: number }
+
+const PLACES: Record<Era, Place> = { past: 'village', future: 'ruin', final: 'arena', ancient: 'desert', temple: 'desert', frozen: 'ice', palace: 'ice', city: 'city', spire: 'city', field: 'field' }
 
 export class Game {
   readonly fx: Fx
@@ -83,14 +85,14 @@ export class Game {
     this.weather?.dispose()
     this.player?.dispose()
     const tier = TIERS[this.view.tier]
-    this.world = new World(era, castle, tier.grass)
+    this.world = new World(era, castle, tier.grass, tier.flame)
     this.view.scene.add(this.world.group)
     this.view.dressFor(this.world)
     this.weather = new Weather(this.world, this.view, this.audio, tier.density)
     this.weather.calmFlashes = this.settings.calmFlashes
     this.view.scene.add(this.weather.group)
     this.player = new Player(this, this.save.gear)
-    this.audio.place = era === 'past' ? 'village' : era === 'future' ? 'ruin' : 'arena'
+    this.audio.place = PLACES[era]
     this.audio.fires = this.world.braziers
     this.audio.portal = null
     this.audio.setRoom(era === 'final' ? 0.5 : era === 'future' ? 0.34 : 0.2)

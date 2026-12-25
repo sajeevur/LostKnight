@@ -1,5 +1,5 @@
 export type Mood = 'quiet' | 'fight' | 'boss' | 'off'
-export type Place = 'village' | 'ruin' | 'arena' | 'off'
+export type Place = 'village' | 'ruin' | 'arena' | 'desert' | 'ice' | 'city' | 'field' | 'off'
 export type Ground = 'grass' | 'dirt' | 'stone' | 'snow' | 'wet'
 export type Sound =
   | 'swing' | 'heavy' | 'hit' | 'clang' | 'parry' | 'hurt' | 'shatter' | 'slow' | 'freeze' | 'deny' | 'bow' | 'crystal' | 'heal'
@@ -169,7 +169,7 @@ export class Audio {
     set(L.howl, w * w * 0.34 * g * g, 380 + 520 * g * (0.5 + w * 0.5))
     set(L.rain, this.rain * 0.17, 1500)
     set(L.patter, this.rain * this.rain * 0.22, 620)
-    set(L.rumble, this.place === 'arena' ? 0.5 : this.rain > 0.6 ? 0.18 : 0, 75)
+    set(L.rumble, this.place === 'arena' ? 0.5 : this.place === 'city' ? 0.34 : this.place === 'field' ? 0.25 : this.rain > 0.6 ? 0.18 : 0, 75)
     const near = this.fires.reduce((m, f) => Math.max(m, 1 - Math.hypot(f.x - this.listener.x, f.z - this.listener.z) / 13), 0)
     set(L.fire, near * 0.4, 260)
     if (near > 0.05 && (this.crackle -= dt) < 0) {
@@ -184,6 +184,36 @@ export class Audio {
     if (this.place === 'village' && this.rain < 0.4 && (this.bird -= dt) < 0) {
       this.bird = (1.2 + Math.random() * 4) / calm
       this.birdsong(now)
+    }
+    if (this.place === 'desert' && (this.bird -= dt) < 0) {
+      this.bird = 6 + Math.random() * 9
+      const out = this.pan(Math.random() * 1.6 - 0.8)
+      if (Math.random() < 0.5) this.tone(2900, 1700, now, 0.9, 0.06, 'sawtooth', out)
+      else for (let i = 0; i < 14; i++) this.tone(4300, 4200, now + i * 0.055, 0.03, 0.03, 'triangle', out)
+    }
+    if (this.place === 'ice' && (this.bird -= dt) < 0) {
+      this.bird = 5 + Math.random() * 8
+      const out = this.pan(Math.random() * 1.6 - 0.8)
+      if (Math.random() < 0.55) {
+        this.tone(1500, 190, now, 0.5, 0.12, 'sine', out)
+        this.hiss(now, 0.12, 3600, 0.2, out, 3)
+      } else this.voice(now, 2.2, 250, 330, [520, 900], 0.12, out)
+    }
+    if (this.place === 'city' && (this.bird -= dt) < 0) {
+      this.bird = 2.5 + Math.random() * 5
+      const out = this.pan(Math.random() * 1.6 - 0.8)
+      const pick = Math.random()
+      if (pick < 0.4) this.tone(120, 210, now, 2.6, 0.09, 'sawtooth', out)
+      else if (pick < 0.75) for (let i = 0; i < 4; i++) this.tone(880 + (i % 2) * 330, 870, now + i * 0.11, 0.07, 0.035, 'square', out)
+      else for (let i = 0; i < 7; i++) this.hiss(now + Math.random() * 0.35, 0.02, 5200, 0.22, out, 2)
+    }
+    if (this.place === 'field' && (this.bird -= dt) < 0) {
+      this.bird = 4 + Math.random() * 6
+      const out = this.pan(Math.random() * 1.6 - 0.8)
+      const pick = Math.random()
+      if (pick < 0.35) this.crow(now)
+      else if (pick < 0.7) for (let i = 0; i < 6; i++) this.tone(90, 44, now + i * 0.42, 0.4, 0.28, 'sine', out)
+      else this.voice(now, 1.9, 146, 146, [440, 880], 0.3, out)
     }
     if (this.place === 'ruin' && (this.bird -= dt) < 0) {
       this.bird = 7 + Math.random() * 11

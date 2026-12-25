@@ -55,9 +55,9 @@ export const LEVELS: Level[] = [
     when: 'Medieval kingdom, the first year of the war',
     era: 'past',
     dress(g) {
-      g.person({ kind: 'villager', cloth: 0x6d5a3a, trim: 0x7a3a2a, hair: 0xb9b2a6, beard: true }, 2.6, 24.4, 0.4)
-      g.person({ kind: 'villager', cloth: 0x4a6a5a, trim: 0xc9a25a, gown: true }, -6.4, 24.2, 1.6)
-      g.person({ kind: 'villager', cloth: 0x7a4a3a, trim: 0x4a5a6a, hair: 0x3a2418 }, 7.2, 27, -1.8)
+      g.person({ kind: 'villager', cloth: 0x6d5a3a, trim: 0x7a3a2a, head: 'elder' }, 2.6, 24.4, 0.4)
+      g.person({ kind: 'villager', cloth: 0x4a6a5a, trim: 0xc9a25a, gown: true, head: 'woman' }, -6.4, 24.2, 1.6)
+      g.person({ kind: 'villager', cloth: 0x7a4a3a, trim: 0x4a5a6a, head: 'man' }, 7.2, 27, -1.8)
     },
     phases: [
       {
@@ -147,8 +147,8 @@ export const LEVELS: Level[] = [
     era: 'future',
     dress(g) {
       if (g.save.castle === 'stood') {
-        g.person({ kind: 'villager', cloth: 0x4a4f62, trim: 0x8a4a3a, hair: 0x2a1a12 }, 2.6, 24.4, 0.4)
-        g.person({ kind: 'villager', cloth: 0x5a4452, trim: 0x9aa0b0, gown: true }, -5.6, 24.4, 1)
+        g.person({ kind: 'villager', cloth: 0x4a4f62, trim: 0x8a4a3a, head: 'man', hair: 0x7a4a2a }, 2.6, 24.4, 0.4)
+        g.person({ kind: 'villager', cloth: 0x5a4452, trim: 0x9aa0b0, gown: true, head: 'woman', veil: 0x8a94a8 }, -5.6, 24.4, 1)
       }
       slab(g, -3.6, 9)
     },
