@@ -29,7 +29,12 @@ jobs:
       - name: Load signing key
         env:
           SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+          SAVED_AS_VARIABLE: ${{ vars.SIGNING_KEY != '' }}
         run: |
+          if [ "$SAVED_AS_VARIABLE" = true ]; then
+            echo "::error::SIGNING_KEY is saved as a variable, which is not hidden. Delete it and add it as a repository secret"
+            exit 1
+          fi
           if [ -z "$SIGNING_KEY" ]; then
             echo "::warning::SIGNING_KEY is not set, so this build uses a throwaway test key"
             exit 0
