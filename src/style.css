@@ -81,8 +81,8 @@ button { cursor: pointer; touch-action: manipulation; }
 #pad #use, #use { display: block; width: max-content !important; max-width: 62vw; height: 50px !important; padding: 0 22px !important; border-radius: 0 !important; transform: translateX(-50%); background: var(--ink) !important; color: var(--night); font-size: 19px; }
 .keys #pad { display: block; }
 .keys #pad button:not(#use) { display: none; }
-@media (orientation: portrait) { .touch #use { bottom: calc(272px + var(--b)) !important; } .touch #boss { bottom: auto; top: calc(116px + var(--t)); width: 88vw; } }
-@media (orientation: landscape) and (max-height: 480px) { #hint { top: auto; bottom: calc(16px + var(--b)); max-width: 42vw; font-size: 16px; } .touch #boss { bottom: calc(14px + var(--b)); width: 40vw; } #goal { font-size: 16px; } }
+@media (orientation: portrait) { #meter { left: calc(16px + var(--l)); top: calc(118px + var(--t)); transform: none; width: 52vw; text-align: left; } #hint { top: calc(186px + var(--t)); } .touch #use { bottom: calc(272px + var(--b)) !important; } .touch #boss { bottom: auto; top: calc(116px + var(--t)); width: 88vw; } }
+@media (orientation: landscape) and (max-height: 480px) { #hint { top: auto; bottom: calc(66px + var(--b)); max-width: 42vw; font-size: 16px; } .touch #boss { bottom: calc(14px + var(--b)); width: 40vw; } #goal { font-size: 16px; } }
 
 #card { position: absolute; inset: 0; display: grid; place-content: center; gap: 10px; text-align: center; padding: 24px; opacity: 0; pointer-events: none; transition: opacity .9s; text-shadow: 0 2px 14px #000, 0 0 40px #000; }
 #card.on { opacity: 1; }
@@ -135,7 +135,7 @@ select { min-height: 42px; padding: 4px 12px; border: 0; background: #2a2c30; fo
   #title nav { width: 100%; }
   #title p { margin: 10px 0 22px; }
 }
-@media (orientation: landscape) and (max-height: 480px) { #title h1 { font-size: 62px; } #title p { margin: 8px 0 14px; } #title button { min-height: 44px; } }
+@media (orientation: landscape) and (max-height: 480px) { #title h1 { font-size: 58px; } #title p { margin: 6px 0 14px; } #title nav { grid-template-columns: 1fr 1fr; width: min(430px, 62vw); } #title button { min-height: 44px; } #title small { margin-top: 10px; } .sheet h2 { font-size: 34px; margin-bottom: 6px; } .sheet label { min-height: 40px; } .sheet nav { margin-top: 12px; } }
 
 #loading { position: absolute; inset: 0; display: grid; place-content: center; background: var(--night); transition: opacity .8s; }
 #loading.gone { opacity: 0; pointer-events: none; }

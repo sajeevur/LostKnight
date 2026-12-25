@@ -83,6 +83,7 @@ export const GUARD: Pose = {
 }
 
 export const HURT: Pose = { torso: [-0.4, 0.3, 0], head: [-0.3, 0, 0], armR: [0.4, -0.6, 0], armL: [0.4, 0.6, 0], drop: 0.1 }
+export const CHEER: Pose = { torso: [-0.12, 0, 0], head: [-0.25, 0, 0], armR: [-2.75, 0, -0.35], foreR: [-0.35, 0, 0], armL: [-2.75, 0, 0.35], foreL: [-0.35, 0, 0] }
 export const KNEEL: Pose = { torso: [0.7, 0, 0], head: [0.5, 0, 0], legR: [0.2, 0, 0], shinR: [1.5, 0, 0], legL: [-1.4, 0, 0], shinL: [1.4, 0, 0], armR: [-0.4, 0, 0], drop: 0.45 }
 
 function ease(t: number): number {
@@ -223,7 +224,8 @@ export class Rig {
       if (p.mat === 'cloth') pack(m)
       this.extras.push(m)
       const mesh = new THREE.Mesh(p.geometry, m)
-      mesh.castShadow = mesh.receiveShadow = true
+      mesh.castShadow = p.mat === 'face'
+      mesh.receiveShadow = true
       mesh.userData.shared = true
       mesh.scale.setScalar(1.1)
       this.joints.head.add(mesh)
@@ -604,6 +606,10 @@ export class Rig {
   }
 
   private head(b: Builder, m: Record<'steel' | 'brass' | 'cloth' | 'mail' | 'leather', Paint>): void {
+    if (this.look.head && this.look.kind !== 'villager') {
+      b.lathe(m.mail, [[0.15, -0.09], [0.118, -0.03], [0.092, 0.02], [0.088, 0.045]], { seg: 26, s: [1, 1, 0.95] })
+      return
+    }
     if (this.themedHead(b, m)) return
     const kind = this.look.kind
     if (kind === 'knight') {
@@ -895,9 +901,9 @@ export class Rig {
   shade(dt: number): void {
     this.flash = Math.max(0, this.flash - dt * 6)
     const t = this.uniforms.tint.value.copy(this.tint).multiplyScalar(this.glow)
-    t.r += this.flash * 0.3
-    t.g += this.flash * 0.26
-    t.b += this.flash * 0.2
+    t.r += this.flash * 0.13
+    t.g += this.flash * 0.1
+    t.b += this.flash * 0.07
   }
 
   takeStep(): boolean {
@@ -909,6 +915,10 @@ export class Rig {
   setDissolve(v: number): void {
     this.uniforms.dissolve.value = v
     if (this.cape) this.cape.mesh.visible = v < 0.25
+    for (const m of this.extras) {
+      m.transparent = v > 0
+      m.opacity = 1 - v
+    }
   }
 
   dispose(): void {

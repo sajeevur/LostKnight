@@ -142,7 +142,7 @@ export function ruin(b: Builder, paint: Paint, x: number, z: number, w: number, 
       if (to - from < 0.12 || c * 0.46 + 0.3 > top) continue
       const loose = c * 0.46 + 0.9 > top ? 0.16 : 0.02
       const size: [number, number, number] = [to - from - 0.02, 0.45, thick * (0.9 + rand() * 0.14)]
-      b.box(paint, ...size, { p: [x + (along ? mid : (rand() - 0.5) * loose), c * 0.46 + 0.22, z + (along ? (rand() - 0.5) * loose : mid)], r: [(rand() - 0.5) * loose, (along ? 0 : Math.PI / 2) + (rand() - 0.5) * loose, (rand() - 0.5) * loose], vary: 0.16, round: 0.05 })
+      b.box(paint, ...size, { p: [x + (along ? mid : (rand() - 0.5) * loose), c * 0.46 + 0.22, z + (along ? (rand() - 0.5) * loose : mid)], r: [(rand() - 0.5) * loose, (along ? 0 : Math.PI / 2) + (rand() - 0.5) * loose, (rand() - 0.5) * loose], vary: 0.16, round: loose > 0.1 ? 0.05 : 0 })
     }
   }
 }
@@ -647,9 +647,16 @@ export class World {
 
   private ground(): void {
     const m = this.mood
-    const g = new THREE.PlaneGeometry(260, 260, 200, 200)
-    g.rotateX(-Math.PI / 2)
+    const line = (from: number, to: number, step: number) => {
+      const out: number[] = []
+      for (let v = from; v < to; v += step) out.push(v)
+      return out
+    }
+    const xs = [...line(-130, -44, 8.6), ...line(-44, 44, 1.3), ...line(44, 131, 8.6)]
+    const zs = [...line(-130, -56, 8.2), ...line(-56, 64, 1.3), ...line(64, 131, 8.2)]
+    const g = new THREE.PlaneGeometry(1, 1, xs.length - 1, zs.length - 1)
     const p = g.getAttribute('position') as THREE.BufferAttribute
+    for (let i = 0; i < p.count; i++) p.setXYZ(i, xs[i % xs.length], 0, zs[Math.floor(i / xs.length)])
     const uv = g.getAttribute('uv') as THREE.BufferAttribute
     const mix = new Float32Array(p.count)
     for (let i = 0; i < p.count; i++) {
@@ -802,7 +809,7 @@ export class World {
         for (let k = 0; k < 3; k++) {
           const bx = x - 0.9 + k * 0.9
           b.model('basket', { p: [bx, 0.9, z + (k % 2 ? 0.12 : -0.08)], r: [0, (rand() - 0.5) * 0.4, 0], s: [1.9, 1.7, 1.9] })
-          for (let q = 0; q < 17; q++) b.ball({ hex: [0xa8321f, 0xd0982c, 0x86953a][k], mat: 'skin' }, 0.062 + rand() * 0.012, { p: [bx + (rand() - 0.5) * 0.5, 1.02 + (q > 11 ? 0.09 : 0) + rand() * 0.02, z + (k % 2 ? 0.12 : -0.08) + (rand() - 0.5) * 0.38], vary: 0.18 }, 12)
+          for (let q = 0; q < 17; q++) b.ball({ hex: [0xa8321f, 0xd0982c, 0x86953a][k], mat: 'skin' }, 0.062 + rand() * 0.012, { p: [bx + (rand() - 0.5) * 0.5, 1.02 + (q > 11 ? 0.09 : 0) + rand() * 0.02, z + (k % 2 ? 0.12 : -0.08) + (rand() - 0.5) * 0.38], vary: 0.18 }, 7)
         }
         b.model('crate', { p: [x + 2.1, 0, z + 0.3], r: [0, 0.3, 0], s: [1.15, 1.15, 1.15] }).model('crate', { p: [x + 2.05, 0.39, z + 0.25], r: [0, 0.75, 0] })
         this.rounds.push({ x: x + 2.1, z: z + 0.3, r: 0.5 })
@@ -854,7 +861,7 @@ export class World {
     const free = (x: number, z: number, gap: number) => !this.boxes.some((q) => x > q.x0 - gap && x < q.x1 + gap && z > q.z0 - gap && z < q.z1 + gap) && !this.rounds.some((c) => Math.hypot(c.x - x, c.z - z) < c.r + gap)
     const keep: [number, number][] = [[-29, 32], [27, 24], [-26, 8], [27, 27], [-27, 8]]
     const near: Plant[] = []
-    for (let tries = 0; near.length < 19 && tries < 900; tries++) {
+    for (let tries = 0; near.length < 16 && tries < 900; tries++) {
       const x = (rand() < 0.5 ? -1 : 1) * (22.5 + rand() * 11)
       const z = -7 + rand() * 61
       if (!free(x, z, 2.4) || near.some((o) => Math.hypot(o.x - x, o.z - z) < 5.2) || keep.some(([a, b]) => Math.hypot(a - x, b - z) < 5)) continue
@@ -935,7 +942,7 @@ export class World {
         for (let i = 0; i < long / 0.9; i++) {
           const o = -long / 2 + (i + 0.5) * 0.9
           if (o > long / 2) break
-          for (const s of [-1, 1]) b.box(stone, 0.32, 0.55, 0.32, { p: [x + (w > d ? o : s * (w / 2 + 0.12)), H - 1.35, z + (w > d ? s * (d / 2 + 0.12) : o)] })
+          for (const s of [-1, 1]) b.box(stone, 0.32, 0.55, 0.32, { p: [x + (w > d ? o : s * (w / 2 + 0.12)), H - 1.35, z + (w > d ? s * (d / 2 + 0.12) : o)], round: 0 })
         }
         for (let i = 1; i < long / 4.2; i++) {
           const o = -long / 2 + i * 4.2
@@ -970,7 +977,7 @@ export class World {
         for (let c = 0; c < Math.ceil(k / 0.46); c++) for (let i = 0; i < 16; i++) {
           const a = ((i + (c % 2) * 0.5) / 16) * 6.283
           if (c * 0.46 > k * (0.45 + 0.55 * Math.sin(a * 1.5 + x) ** 2)) continue
-          b.box(stone, r * 0.4, 0.45, 0.7, { p: [x + Math.sin(a) * r * 0.86, c * 0.46 + 0.22, z + Math.cos(a) * r * 0.86], r: [(rand() - 0.5) * 0.05, a + (rand() - 0.5) * 0.06, 0], vary: 0.16, round: 0.05 })
+          b.box(stone, r * 0.4, 0.45, 0.7, { p: [x + Math.sin(a) * r * 0.86, c * 0.46 + 0.22, z + Math.cos(a) * r * 0.86], r: [(rand() - 0.5) * 0.05, a + (rand() - 0.5) * 0.06, 0], vary: 0.16, round: 0 })
         }
         b.cyl(stone, r * 0.62, r * 0.7, k * 0.3, 18, { p: [x, k * 0.15, z] })
         for (let i = 0; i < 6; i++) b.rock(loose, 0.6 + rand() * 0.8, { p: [x + (rand() - 0.5) * 8, 0.3, z + (rand() - 0.5) * 7] })

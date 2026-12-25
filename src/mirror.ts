@@ -10,15 +10,23 @@ const WINDOWS = `vec2 grid = abs(vN.x) > abs(vN.z) ? vW.zy : vW.xy; if (abs(vN.y
 export function wetReflection(source: THREE.BufferGeometry, windows: boolean, strength: number): THREE.Mesh {
   const g = new THREE.InstancedBufferGeometry()
   for (const name of ['position', 'normal', 'color']) g.setAttribute(name, source.getAttribute(name))
-  if (source.index) g.setIndex(source.index)
-  g.instanceCount = windows ? 5 : 9
+  const p = source.getAttribute('position')
+  const old = source.index
+  const near: number[] = []
+  for (let i = 0; i < (old ? old.count : p.count); i += 3) {
+    const v = [0, 1, 2].map((k) => (old ? old.getX(i + k) : i + k))
+    if (v.every((k) => Math.abs(p.getX(k)) > 46 || p.getZ(k) < -62 || p.getZ(k) > 74 || p.getY(k) > (windows ? 60 : 15))) continue
+    near.push(...v)
+  }
+  g.setIndex(near)
+  g.instanceCount = windows ? 5 : 7
   const eye = { value: new THREE.Matrix4() }
   const m = new THREE.ShaderMaterial({
     uniforms: { eye, wet: AIR.wet, time: AIR.time, haze: AIR.murk, strength: { value: strength } },
     vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
     vertexShader: `varying vec3 vW; varying vec3 vN; varying vec3 vC; varying float vK;
-      void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vN = normal; vC = color; float k = float(gl_InstanceID); vK = ${windows ? '0.32 - k * 0.055' : '0.21 - k * 0.021'};
-        w.y = -w.y * (1.0 + k * ${windows ? '0.1' : '0.055'}) - k * 0.03; w.x += sin(k * 2.4) * 0.018 * k; gl_Position = projectionMatrix * viewMatrix * w; w.y = min(w.y, -0.001); vW.y = -w.y; }`,
+      void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vN = normal; vC = color; float k = float(gl_InstanceID); vK = ${windows ? '0.32 - k * 0.055' : '0.26 - k * 0.032'};
+        w.y = -w.y * (1.0 + k * ${windows ? '0.1' : '0.07'}) - k * 0.03; w.x += sin(k * 2.4) * 0.018 * k; gl_Position = projectionMatrix * viewMatrix * w; w.y = min(w.y, -0.001); vW.y = -w.y; }`,
     fragmentShader: `uniform mat4 eye; uniform float wet, time, haze, strength; varying vec3 vW; varying vec3 vN; varying vec3 vC; varying float vK;
       float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }

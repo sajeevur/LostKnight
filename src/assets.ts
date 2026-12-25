@@ -27,11 +27,13 @@ export type Prop = (typeof PROPS)[number]
 export interface Maps { map: THREE.Texture; normalMap: THREE.Texture; roughnessMap?: THREE.Texture }
 
 const ROOT = 'assets/'
-let reduced = false
+let detail = 2
 
-export function useReducedTextures(v: boolean): void {
-  reduced = v
+export function useDetail(level: 0 | 1 | 2): void {
+  detail = level
 }
+
+const cap = (...limits: [number, number, number]): number => limits[detail]
 
 async function picture(path: string, limit = 0): Promise<HTMLImageElement | HTMLCanvasElement> {
   const im = new Image()
@@ -58,7 +60,7 @@ export async function texture(path: string, srgb: boolean, repeat = 0, limit = 0
 }
 
 export async function scan(name: Scan): Promise<Maps> {
-  const limit = reduced ? 512 : 0
+  const limit = cap(512, 0, 0)
   const [map, normalMap] = await Promise.all([
     texture(`surfaces/${name}_c.webp`, true, SCANS[name], limit),
     texture(`surfaces/${name}_n.jpg`, false, SCANS[name], limit),
@@ -131,7 +133,7 @@ export async function loadShapes(): Promise<void> {
     shapes.set(h.name, g)
   }
   const flat = async (name: string): Promise<Maps> => {
-    const [map, normalMap] = await Promise.all([texture(`props/${name}_c.webp`, true, 0, reduced ? 1024 : 0), texture(`props/${name}_n.jpg`, false)])
+    const [map, normalMap] = await Promise.all([texture(`props/${name}_c.webp`, true, 0, cap(1024, 0, 0)), texture(`props/${name}_n.jpg`, false, 0, cap(512, 0, 0))])
     map.wrapS = map.wrapT = normalMap.wrapS = normalMap.wrapT = THREE.ClampToEdgeWrapping
     return { map, normalMap }
   }
@@ -143,8 +145,7 @@ export const twigCards = () => twigs!
 export const plantMaps = (name: 'plants' | 'leaves'): Maps => plants![name]
 
 export async function propMaps(name: Prop): Promise<Maps> {
-  const limit = reduced ? 512 : 0
-  const [map, normalMap] = await Promise.all([texture(`props/${name}_c.webp`, true, 0, limit), texture(`props/${name}_n.jpg`, false, 0, limit)])
+  const [map, normalMap] = await Promise.all([texture(`props/${name}_c.webp`, true, 0, cap(256, name === 'shield' ? 1024 : 512, 0)), texture(`props/${name}_n.jpg`, false, 0, cap(256, 512, 0))])
   return { map, normalMap }
 }
 
@@ -163,9 +164,9 @@ export async function loadHeads(): Promise<void> {
   const base = 4 + size
   for (const name of ['man', 'elder', 'woman'] as const) {
     const [map, normalMap, roughnessMap] = await Promise.all([
-      texture(`people/${name}_c.webp`, true),
-      texture(`people/${name}_n.webp`, false),
-      texture(`people/${name}_r.webp`, false),
+      texture(`people/${name}_c.webp`, true, 0, cap(512, 0, 0)),
+      texture(`people/${name}_n.webp`, false, 0, cap(512, 0, 0)),
+      texture(`people/${name}_r.webp`, false, 0, cap(256, 512, 0)),
     ])
     const parts = list.filter((h) => h.head === name).map((h): HeadPart => {
       const g = new THREE.BufferGeometry()

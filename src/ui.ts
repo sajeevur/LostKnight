@@ -224,14 +224,20 @@ export class Hud {
     })
   }
 
-  fallen(retry: () => void): void {
+  fallen(retry: () => void, gentler: (() => void) | null, name: string): void {
     const box = $('#fallen')
+    const [again, easier] = box.querySelectorAll('button')
     box.hidden = false
-    const b = box.querySelector('button')!
-    b.onclick = () => {
-      box.hidden = true
-      retry()
+    easier.hidden = !gentler
+    easier.textContent = `Try on ${name} difficulty`
+    const wire = (b: HTMLButtonElement, go: () => void) => {
+      b.onclick = () => {
+        box.hidden = true
+        go()
+      }
     }
-    b.focus()
+    wire(again, retry)
+    if (gentler) wire(easier, gentler)
+    again.focus()
   }
 }

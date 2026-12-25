@@ -203,7 +203,7 @@ export class Builder {
   box(paint: Paint, w: number, h: number, d: number, o: PartOptions = {}): this {
     const min = Math.min(w, h, d)
     if (o.noise) return this.add(new THREE.BoxGeometry(w, h, d, 3, 3, 3), paint, o)
-    const r = o.round ?? (min > 0.2 ? Math.min(0.07, min * 0.14) : 0)
+    const r = o.round ?? (typeof paint !== 'number' && paint.mat === 'glow' ? 0 : min > 0.2 ? Math.min(0.07, min * 0.14) : 0)
     return this.add(r ? (new RoundedBoxGeometry(w, h, d, 1, r) as THREE.BufferGeometry) : new THREE.BoxGeometry(w, h, d), paint, o)
   }
 

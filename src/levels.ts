@@ -46,6 +46,14 @@ const FOLK = {
   coder: folk('woman', 0x3a3050, 0x37d6ff, { veil: 0x4a5678 }),
 }
 
+const FRIENDS = {
+  watchman: { kind: 'swordsman', head: 'man', cloth: 0x2f4a6a, trim: 0xb08a4a, hair: 0x7a4a2a },
+  builder: { kind: 'swordsman', head: 'man', cloth: 0xd8c8a4, trim: 0x2a6fa8, hair: 0x241a14, skin: 0xd9ad8c, theme: 'gold', weapon: 'spear' },
+  traveller: { kind: 'swordsman', head: 'elder', cloth: 0x3e4c60, trim: 0xb9c0c8, theme: 'ice', weapon: 'axe' },
+  rebel: { kind: 'swordsman', head: 'man', cloth: 0x2f3a4e, hair: 0xb8b0c8, theme: 'chrome', weapon: 'energy' },
+  miller: { kind: 'swordsman', head: 'elder', cloth: 0x6a4a3a, trim: 0x8a6a3a },
+} satisfies Record<string, Look>
+
 const powder = (g: Game) =>
   g.prop((b) => {
     for (const [x, y, z] of [[-0.6, 0, 0], [0.6, 0, 0.1], [0, 0, 0.9], [0, 1, 0.3]]) {
@@ -159,12 +167,15 @@ export const LEVELS: Level[] = [
         at: [0, 27, N],
         sky: ['overcast', 'rain'],
         async run(g) {
+          g.befriend(FRIENDS.miller, -2.4, 25)
+          g.hud.bark('The blacksmith', 'You pulled me out of that cage. Let me swing something heavy for you.')
           g.gift('crystal', [[3, 22], [-3, 22]])
           await waves(g, [
             [['swordsman', -4, 8], ['swordsman', 4, 8], ['archer', 0, 3]],
             [['brute', 0, 5], ['swordsman', -6, 10], ['swordsman', 6, 10]],
             [['brute', -3, 4], ['archer', -8, 6], ['archer', 8, 6], ['swordsman', 3, 6]],
           ])
+          g.partWays()
           g.gift('heart', [[0, 16]])
         },
       },
@@ -195,9 +206,10 @@ export const LEVELS: Level[] = [
         at: [0, -5, N],
         sky: ['storm', 'rain'],
         async run(g) {
-          g.spawn([['swordsman', -4, -19], ['swordsman', 5, -21], ['archer', -10, -34], ['archer', 10, -34], ['brute', 0, -30]])
+          g.spawn([['swordsman', -4, -19], ['swordsman', 5, -21], ['archer', -10, -34], ['brute', 0, -30]])
           await g.clearFoes()
-          await waves(g, [[['swordsman', -8, -36], ['swordsman', 8, -36], ['swordsman', 0, -36], ['archer', -13, -34]], [['brute', -5, -36], ['brute', 5, -36], ['archer', 0, -37]]])
+          g.gift('heart', [[0, -24]])
+          await waves(g, [[['swordsman', -8, -36], ['swordsman', 8, -36], ['archer', -13, -34]], [['brute', 0, -36], ['swordsman', 5, -36], ['archer', 10, -36]]])
           g.gift('heart', [[0, -26]])
         },
       },
@@ -537,7 +549,11 @@ export const LEVELS: Level[] = [
             g.gift('crystal', [[-2, -4], [2, -6]])
             await g.say([['The knight', 'Rubble and snow. The Warden has no stronghold here, but the hungry hours still gather.']])
             await waves(g, [[['swordsman', -4, -18], ['raider', 4, -20], ['archer', 0, -30]], [['wraith', -6, -26], ['wraith', 6, -26], ['hunter', 0, -34]]])
-          } else await waves(g, [[['brute', -4, -20], ['swordsman', 4, -18], ['archer', 0, -30]], [['raider', -8, -26], ['raider', 8, -26], ['archer', -10, -36], ['archer', 10, -36]], [['brute', 3, -33], ['brute', -3, -33], ['wraith', 0, -28]]])
+          } else {
+            g.befriend(FRIENDS.watchman, 2.4, 7)
+            g.hud.bark('The watchman', 'Nine generations of us have waited to walk through that gate. I am coming with you.')
+            await waves(g, [[['brute', -4, -20], ['swordsman', 4, -18], ['archer', 0, -30]], [['raider', -8, -26], ['raider', 8, -26], ['archer', -10, -36], ['archer', 10, -36]], [['brute', 3, -33], ['brute', -3, -33], ['wraith', 0, -28]]])
+          }
         },
       },
       {
@@ -548,6 +564,11 @@ export const LEVELS: Level[] = [
           if (g.save.castle === 'fallen') {
             await gather(g, [[-12, -22], [12, -26], [-11, -36], [12, -38]], 0x7ff0e0, (i) => (i % 2 ? [['raider', 0, -24], ['wraith', 4, -32]] : [['swordsman', 0, -30], ['hunter', -2, -20]]))
             await g.say([['The knight', 'Hour crystals, buried when the towers fell. The ruin has kept them for me.']])
+            return
+          }
+          if (!g.allies.length) g.befriend(FRIENDS.watchman, 2.4, -14)
+          if (g.save.gear) {
+            await waves(g, [[['brute', -6, -20], ['brute', 6, -20], ['swordsman', 0, -18], ['archer', 0, -15]]])
             return
           }
           const chest = g.prop((b) => {
@@ -568,6 +589,20 @@ export const LEVELS: Level[] = [
           await g.say([['The knight', 'A blade that holds the dawn, and plate to match. Three hundred years they kept it bright.']])
           g.hud.toast('Dawnblade and royal plate', 'Your attacks hit harder and you take less damage')
           await waves(g, [[['brute', -6, -20], ['brute', 6, -20], ['swordsman', 0, -18], ['archer', 0, -15]]])
+        },
+      },
+      {
+        objective: 'Defeat what the Warden left behind',
+        at: [0, -18, N],
+        sky: ['blizzard', 'snow'],
+        async run(g) {
+          const fallen = g.save.castle === 'fallen'
+          if (!fallen && !g.allies.length) g.befriend(FRIENDS.watchman, 2.4, -15)
+          g.gift('heart', [[-4, -20], [4, -20]])
+          await boss(g, fallen ? 'regent' : 'captain', 0, -34, fallen
+            ? [['A cold voice', 'You melted my winter, knight. I found another one, and I came here to wait for you.'], ['The knight', 'Then we finish it in the snow.']]
+            : [['The Captain of Echoes', 'Three hundred years I have kept this gate for him. I remember your sword.'], ['The knight', 'And I remember that you asked for rest.']], fallen ? 0.7 : 1.05)
+          g.partWays()
         },
       },
       {
@@ -634,6 +669,8 @@ export const LEVELS: Level[] = [
         at: [0, 4, N],
         sky: ['storm'],
         async run(g) {
+          g.befriend(FRIENDS.rebel, 2.6, 6)
+          g.hud.bark('The rebel', 'I am done hiding in basements. Show me how the sword works.')
           await waves(g, [[['mech', 0, -7], ['drone', -5, -6], ['drone', 5, -6]], [['trooper', -5, -6], ['trooper', 5, -6], ['trooper', 0, -8], ['drone', 0, 12]]])
           await leave(g, 0, -10.5)
         },
@@ -728,16 +765,23 @@ export const LEVELS: Level[] = [
         at: [0, 0, N],
         sky: ['ash', 'ashstorm'],
         async run(g) {
-          if (g.save.rescued > 5) {
-            g.audio.play('cheer')
-            await g.say([['The people you freed', `${g.save.rescued} of us followed you through. We cannot fight like you. But we can carry water, and we can shout.`]])
-            g.gift('heart', [[-4, 4], [4, 4], [0, 6]])
-          }
+          g.audio.play('cheer')
+          g.befriend(FRIENDS.builder, -3, 3)
+          g.befriend(FRIENDS.traveller, 3, 3)
+          g.befriend(FRIENDS.rebel, 0, 5)
+          await g.say([
+            ['The builder', 'We raised that first gate. We will stand in front of the last one.'],
+            ['The traveller', 'You lit a fire for us in the snow. It is our turn to keep you warm.'],
+            ['The rebel', g.save.rescued > 5 ? `There are ${g.save.rescued} of us behind you, from four different centuries. Nobody fights alone today.` : 'Four different centuries, one side. Nobody fights alone today.'],
+          ])
+          g.gift('heart', [[-4, 4], [4, 4], [0, 6]])
           await waves(g, [
             [['trooper', -8, -20], ['raider', 8, -20], ['spearman', 0, -24], ['archer', -12, -26]],
             [['mech', 0, -24], ['wraith', -8, -14], ['wraith', 8, -14], ['drone', 0, -10]],
             [['sentinel', -6, -24], ['brute', 6, -24], ['hunter', -14, -22], ['priest', 14, -22], ['trooper', 0, -18]],
+            [['mech', -5, -22], ['mech', 5, -22], ['wraith', 0, -14], ['drone', -8, -12], ['drone', 8, -12]],
           ])
+          g.partWays()
         },
       },
       {

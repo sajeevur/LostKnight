@@ -4,7 +4,7 @@ import { Builder, rng, type Paint, type Vec } from './geo'
 import { surface } from './materials'
 import { wetReflection } from './mirror'
 import { foliage, plantOut, standee, type Plant, type Standee } from './nature'
-import { ruin, type World } from './world'
+import { ruin, type Era, type World } from './world'
 
 const SAND: Paint = { hex: 0xe8c68e, mat: 'sandstone' }
 const SAND_ROCK: Paint = { hex: 0xd6ab74, mat: 'rock' }
@@ -21,6 +21,13 @@ const PANEL: Paint = { hex: 0x9aa4b8, mat: 'panel' }
 const DARK_PANEL: Paint = { hex: 0x566076, mat: 'panel' }
 const CHROME: Paint = { hex: 0xc9d2e0, mat: 'steel' }
 const glow = (hex: number): Paint => ({ hex, mat: 'glow' })
+
+const KEEP: Partial<Record<Era, [number, number, number][]>> = {
+  ancient: [[18, 39, 4.4], [-29, 21, 4.4], [24, -1, 4.4], [21, 42, 3], [-21, 36, 3], [22, 10, 3], [-22, 6, 3], [0, 4, 3], [-26, 14, 2.4], [27, 5, 2.4]],
+  frozen: [[23, 21, 4.4], [-20, 25, 4.4], [4, 51, 4]],
+  field: [[-16, 33, 6.6], [25, 10, 6.6], [0, -14, 6], [0, -20, 6], [0, -40, 4], [0, 10, 5]],
+}
+const kept = (w: World, x: number, z: number, gap = 0) => (KEEP[w.era] ?? []).some(([a, b, r]) => Math.hypot(a - x, b - z) < r + gap)
 
 export const SPOTS = {
   braziers: { frozen: [[5, 45], [11, 29], [-1, 19], [-11, 8], [0, -7]] as [number, number][] },
@@ -71,11 +78,21 @@ function ancient(w: World, b: Builder, flames: Flame[]): void {
       w.solid(s * 15, z, 3, 3, 9)
     }
     b.box(SAND, 4.6, 0.55, 15, { p: [s * 14.5, 0.27, 17] })
-    b.box({ hex: 0x2f8f96, mat: 'ice' }, 3.9, 0.06, 14.3, { p: [s * 14.5, 0.55, 17] })
+    b.box({ hex: 0x2c7f7c, mat: 'water' }, 3.9, 0.06, 14.3, { p: [s * 14.5, 0.5, 17], round: 0 })
+    for (const e of [-1, 1]) b.box(SAND, 0.42, 0.24, 15.2, { p: [s * 14.5 + e * 2.12, 0.6, 17] }).box(SAND, 4.6, 0.24, 0.42, { p: [s * 14.5, 0.6, 17 + e * 7.36] })
+    for (let k = 0; k < 7; k++) b.cyl({ hex: k % 2 ? 0x5d8a3c : 0x74994a, mat: 'leather' }, 0.26, 0.24, 0.02, 14, { p: [s * 14.5 + Math.sin(k * 2.4) * 1.3, 0.545, 12 + k * 1.5], r: [0.02, k, 0.01] })
     w.solid(s * 14.5, 17, 4.6, 15, 0.6)
     b.box(SAND, 2.2, 1.3, 5, { p: [s * 6.2, 0.65, -6] })
     b.ball(SAND, 0.95, { p: [s * 6.2, 2, -7], s: [0.9, 0.85, 1.9] }, 24)
-    b.ball(SAND, 0.75, { p: [s * 6.2, 2.7, -5], s: [0.95, 1.25, 0.95] }, 24)
+    b.ball(SAND, 0.75, {
+      p: [s * 6.2, 2.7, -5], s: [0.95, 1.25, 0.95],
+      shape: (v) => {
+        if (v.z < 0) return
+        const bump = (x: number, y: number, wx: number, wy: number, h: number) => h * Math.exp(-(((v.x - x) / wx) ** 2) - ((v.y - y) / wy) ** 2)
+        v.z += bump(0, 0.06, 0.075, 0.17, 0.2) - bump(0.24, 0.2, 0.13, 0.07, 0.12) - bump(-0.24, 0.2, 0.13, 0.07, 0.12) + bump(0.24, 0.2, 0.075, 0.045, 0.07) + bump(-0.24, 0.2, 0.075, 0.045, 0.07)
+          + bump(0, 0.34, 0.4, 0.05, 0.06) + bump(0, -0.22, 0.2, 0.04, 0.075) - bump(0, -0.27, 0.19, 0.018, 0.05) + bump(0, -0.32, 0.17, 0.04, 0.07) + bump(0, -0.62, 0.2, 0.14, 0.1)
+      },
+    }, 44)
     b.lathe(LAPIS, [[1.0, 2.2], [0.95, 3], [0.7, 3.65], [0.001, 3.8]], { p: [s * 6.2, 0, -5.25], seg: 24, arc: [0.8, Math.PI * 2 - 1.6] })
     for (const q of [-0.45, 0.45]) b.ball(SAND, 0.32, { p: [s * 6.2 + q, 1.5, -3.9], s: [0.8, 0.7, 2.6] }, 14)
     w.solid(s * 6.2, -6, 2.2, 5, 3)
@@ -114,6 +131,7 @@ function ancient(w: World, b: Builder, flames: Flame[]): void {
     const z = -4 + rand() * 54
     const h = 0.9 + rand() * 2.2
     const wide = rand() < 0.5
+    if (kept(w, x, z, 1.8)) continue
     ruin(b, SAND, x, z, wide ? 5 : 1, wide ? 1 : 5, [h, h * (0.3 + rand() * 0.7), h * (0.5 + rand() * 0.6)], rand)
     w.solid(x, z, wide ? 5 : 1, wide ? 1 : 5, h)
   }
@@ -128,11 +146,11 @@ function ancient(w: World, b: Builder, flames: Flame[]): void {
     for (let k = 0; k < 9; k++) b.add(new THREE.CylinderGeometry(s * 0.72 * (1 - (k + 1) / 9.3), s * 0.72 * (1 - k / 9.3), s / 9, 4), { hex: 0xd9b27c, mat: 'sandstone' }, { p: [x, k * (s / 9) + s / 18 - 2, z], r: [0, Math.PI / 4, 0] })
     b.add(new THREE.ConeGeometry(s * 0.09, s * 0.1, 4), GOLD, { p: [x, s * 0.99, z], r: [0, Math.PI / 4, 0] })
   }
-  for (let i = 0; i < 26; i++) {
-    const near = i < 9
+  for (let i = 0; i < 20; i++) {
+    const near = i < 8
     const x = (rand() < 0.5 ? -1 : 1) * (near ? 12 + rand() * 20 : 38 + rand() * 26)
     const z = near ? 1 + rand() * 50 : -30 + rand() * 90
-    if (near && (w.boxes.some((q) => x > q.x0 - 1.2 && x < q.x1 + 1.2 && z > q.z0 - 1.2 && z < q.z1 + 1.2) || w.rounds.some((q) => Math.hypot(q.x - x, q.z - z) < q.r + 1.6))) continue
+    if (near && (kept(w, x, z, -1) || w.boxes.some((q) => x > q.x0 - 1.2 && x < q.x1 + 1.2 && z > q.z0 - 1.2 && z < q.z1 + 1.2) || w.rounds.some((q) => Math.hypot(q.x - x, q.z - z) < q.r + 1.6))) continue
     const s = 1.15 + rand() * 0.9
     b.model('palm', { p: [x, near ? -0.05 : w.rim(x, z) - 0.1, z], r: [0, rand() * 6.28, 0], s: [s, s, s] })
     if (near) w.rounds.push({ x, z, r: 0.45 })
@@ -149,12 +167,12 @@ function ancient(w: World, b: Builder, flames: Flame[]): void {
 function palms(w: World, rand: () => number): void {
   const b = new Builder(77)
   b.tube({ hex: 0xb08a5c, mat: 'bark' }, [[0, -0.2, 0], [0.25, 2, 0], [0.8, 4.3, 0.1], [1.5, 6.2, 0.1]], 0.24, { taper: 0.62, sides: 10, steps: 16 })
-  for (let i = 0; i < 9; i++) b.ball({ hex: 0x7a4a22, mat: 'leather' }, 0.15, { p: [1.5 + Math.sin(i * 2.2) * 0.26, 6.02 - (i % 3) * 0.12, 0.1 + Math.cos(i * 2.2) * 0.26] }, 10)
+  for (let i = 0; i < 9; i++) b.ball({ hex: 0x7a4a22, mat: 'leather' }, 0.15, { p: [1.5 + Math.sin(i * 2.2) * 0.26, 6.02 - (i % 3) * 0.12, 0.1 + Math.cos(i * 2.2) * 0.26] }, 6)
   for (let i = 0; i < 17; i++) {
     const a = i * 2.4
     const lift = 1.05 - (i / 17) * 1.5
     const len = 2.7 + (i % 3) * 0.3
-    const g = new THREE.PlaneGeometry(0.85, len, 6, 12)
+    const g = new THREE.PlaneGeometry(0.85, len, 4, 8)
     const p = g.getAttribute('position') as THREE.BufferAttribute
     for (let k = 0; k < p.count; k++) {
       const t = p.getY(k) / len + 0.5
@@ -172,7 +190,7 @@ function palms(w: World, rand: () => number): void {
     const near = i < 16
     const x = (rand() < 0.5 ? -1 : 1) * (near ? 11.5 + rand() * 20 : 39 + rand() * 22)
     const z = near ? 2 + rand() * 50 : -30 + rand() * 90
-    if (near && w.boxes.some((q) => x > q.x0 - 1 && x < q.x1 + 1 && z > q.z0 - 1 && z < q.z1 + 1)) continue
+    if (near && (kept(w, x, z, -1) || w.boxes.some((q) => x > q.x0 - 1 && x < q.x1 + 1 && z > q.z0 - 1 && z < q.z1 + 1))) continue
     spots.push([x, near ? 0 : w.rim(x, z) - 0.1, z])
     if (near) w.rounds.push({ x, z, r: 0.4 })
   }
@@ -218,6 +236,7 @@ function frozen(w: World, b: Builder, flames: Flame[]): void {
     const x = (rand() < 0.5 ? -1 : 1) * (9 + rand() * 24)
     const z = -7 + rand() * 60
     if (w.boxes.some((q) => x > q.x0 - 1.5 && x < q.x1 + 1.5 && z > q.z0 - 1.5 && z < q.z1 + 1.5)) continue
+    if (kept(w, x, z)) continue
     if (Math.hypot(x - 11, z - 31) < 7 || Math.hypot(x + 11, z - 11) < 7) continue
     const n = 2 + Math.floor(rand() * 4)
     for (let k = 0; k < n; k++) shard(b, x + (rand() - 0.5) * 1.6, -0.2, z + (rand() - 0.5) * 1.6, 1.3 + rand() * 3.4, 0.25 + rand() * 0.4, [(rand() - 0.5) * 0.9, rand() * 3, (rand() - 0.5) * 0.9], k % 2 ? ICE : DEEP_ICE)
@@ -399,7 +418,7 @@ function sign(b: Builder, x: number, y: number, z: number, tone: number, rand: (
 
 function field(w: World, b: Builder, flames: Flame[], smokes: Flame[]): void {
   const rand = rng(631)
-  const clear = (x: number, z: number, r: number) => Math.abs(x) < 4 + r * 0.4 && z > 20 ? false : !w.rounds.some((q) => Math.hypot(q.x - x, q.z - z) < q.r + r + 2)
+  const clear = (x: number, z: number, r: number) => kept(w, x, z, -1.6) ? false : Math.abs(x) < 4 + r * 0.4 && z > 20 ? false : !w.rounds.some((q) => Math.hypot(q.x - x, q.z - z) < q.r + r + 2)
   for (const [x, z, h] of [[-13, 38, 5], [12, 30, 3], [-20, 14, 6.4], [19, 6, 2.6], [9, -14, 5]]) column(b, w, x, z, h, 0.8, SAND, h < 6, LAPIS)
   for (const [x, z] of [[14, 42], [-16, 26], [22, 18], [-10, -6], [16, -22], [-22, -20]]) {
     for (let k = 0; k < 5; k++) shard(b, x + (rand() - 0.5) * 2.6, -0.3, z + (rand() - 0.5) * 2.6, 2.4 + rand() * 4.4, 0.4 + rand() * 0.5, [(rand() - 0.5) * 0.9, rand() * 3, (rand() - 0.5) * 0.9], k % 2 ? ICE : DEEP_ICE)
@@ -450,14 +469,14 @@ function field(w: World, b: Builder, flames: Flame[], smokes: Flame[]): void {
     w.rounds.push({ x, z, r: 0.75 * s })
   }
   for (const [x, z, ry] of [[-10, 30, 0.8], [16, 24, 3.9], [-18, 8, 1.9], [11, 3, 5.4], [-9, -12, 2.6]]) {
-    if (w.rounds.some((q) => Math.hypot(q.x - x, q.z - z) < q.r + 1.4)) continue
+    if (kept(w, x, z) || w.rounds.some((q) => Math.hypot(q.x - x, q.z - z) < q.r + 1.4)) continue
     b.model('cannon', { p: [x, 0, z], r: [0, ry, 0], s: [1.35, 1.35, 1.35] })
     w.rounds.push({ x, z, r: 1.15 })
   }
   for (let i = 0; i < 9; i++) {
     const x = (rand() < 0.5 ? -1 : 1) * (7 + rand() * 25)
     const z = -40 + rand() * 88
-    if (w.rounds.some((q) => Math.hypot(q.x - x, q.z - z) < q.r + 1.6)) continue
+    if (kept(w, x, z) || w.rounds.some((q) => Math.hypot(q.x - x, q.z - z) < q.r + 1.6)) continue
     if (i % 3) b.model('stump', { p: [x, 0.06, z], r: [0, rand() * 6, 0], s: [1.1, 1.3, 1.1] }, 0x8a7a70)
     else b.model('log', { p: [x, 0.2, z], r: [0, rand() * 6, 0] }, 0x7a6a60)
     if (i % 2) b.model('barrel', { p: [x + 1.6, 0.36, z + 1.2], r: [Math.PI / 2, rand() * 6, 0], s: [1.1, 1.1, 1.1] }, 0x9a8a80)

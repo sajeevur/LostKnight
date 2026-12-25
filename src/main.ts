@@ -3,7 +3,7 @@ import { Audio } from './audio'
 import { Game } from './game'
 import { Input } from './input'
 import { ENDINGS, LEVELS } from './levels'
-import { loadHeads, loadShapes, useReducedTextures } from './assets'
+import { loadHeads, loadShapes, useDetail } from './assets'
 import { bakeSteps } from './materials'
 import { rateWarning, refreshRate } from './screen'
 import { loadSave, loadSettings, storeSettings } from './save'
@@ -14,15 +14,18 @@ declare const DEV: boolean
 
 const settings = loadSettings()
 const touch = matchMedia('(pointer: coarse)').matches
-const automatic = (): Tier => (touch ? 'medium' : 'high')
+const memory = (navigator as { deviceMemory?: number }).deviceMemory ?? 8
+const automatic = (): Tier => (touch ? (memory < 4 ? 'low' : 'medium') : 'high')
 const tier = (): Tier => (settings.graphics === 'auto' ? automatic() : settings.graphics)
+
+const detail = () => ({ low: 0, medium: 1, high: 2 } as const)[tier()]
 
 const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()))
 
 async function start(): Promise<void> {
   const bar = $('#loading i')
   const steps = bakeSteps()
-  useReducedTextures(tier() === 'low')
+  useDetail(detail())
   const heads = Promise.all([loadHeads(), loadShapes()])
   for (let i = 0; i < steps.length; i++) {
     steps[i]()
@@ -78,12 +81,14 @@ async function start(): Promise<void> {
     $<HTMLInputElement>('#flashes').checked = settings.calmFlashes
     rateBox.hidden = true
     menu.hidden = false
+    if (title_) title.hidden = true
     if (!title_) game.setPaused(true)
     $('#resume').focus({ focusVisible: false } as FocusOptions)
   }
 
   const closeMenu = () => {
     menu.hidden = true
+    if (fromTitle) title.hidden = false
     if (!fromTitle) game.setPaused(false)
   }
 
@@ -132,10 +137,12 @@ async function start(): Promise<void> {
         return b
       }),
     )
+    title.hidden = true
     pick.hidden = false
   }
   $('#pick-back').onclick = () => {
     pick.hidden = true
+    title.hidden = false
   }
   $('#options').onclick = () => {
     audio.unlock()
@@ -171,7 +178,7 @@ async function start(): Promise<void> {
     settings.graphics = wanted
     graphics.value = wanted
     view.setTier(tier())
-    useReducedTextures(tier() === 'low')
+    useDetail(detail())
     storeSettings(settings)
   }
 

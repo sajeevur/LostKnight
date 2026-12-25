@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import type { Audio, Place } from './audio'
+import { Ally } from './ally'
 import { Boss, Foe, Soldier, type BossKind, type FoeKind, type ShotKind } from './foes'
 import { Fx, Telegraph } from './fx'
 import { angleDelta, Builder, clamp, damp } from './geo'
@@ -7,8 +8,8 @@ import type { Input } from './input'
 import { LEVELS } from './levels'
 import { surface } from './materials'
 import { Player } from './player'
-import { Rig, type Look } from './rig'
-import { freshSave, storeSave, type Boon, type Save, type Settings } from './save'
+import { CHEER, Rig, type Look } from './rig'
+import { freshSave, storeSave, storeSettings, type Boon, type Save, type Settings } from './save'
 import type { Hud, Hint } from './ui'
 import { TIERS, type View } from './view'
 import { Weather } from './weather'
@@ -17,7 +18,7 @@ import { prepareWorld, World, type Box, type Era } from './world'
 interface Shot { mesh: THREE.Object3D; vel: THREE.Vector3; damage: number; life: number; kind: ShotKind; owner: Foe }
 interface Wave { x: number; z: number; r: number; hit: boolean; mesh: THREE.Mesh }
 interface Pickup { mesh: THREE.Object3D; kind: 'crystal' | 'heart'; age: number }
-interface Person { rig: Rig; x: number; z: number; yaw: number }
+interface Person { rig: Rig; x: number; z: number; yaw: number; freed?: number }
 interface Prompt { x: number; z: number; label: string; use: () => void; when: () => boolean }
 interface Eruption { x: number; z: number; r: number; wait: number; total: number; damage: number; color: number; mark: Telegraph }
 
@@ -38,6 +39,7 @@ export class Game {
   weather!: Weather
   player!: Player
   foes: Foe[] = []
+  allies: Ally[] = []
   mode: 'load' | 'title' | 'play' | 'over' = 'load'
   controllable = false
   camYaw = Math.PI
@@ -62,6 +64,8 @@ export class Game {
   private prompts: Prompt[] = []
   private eruptions: Eruption[] = []
   private hintedStage = -1
+  private falls = 0
+  private fellAt = ''
   private hitstop = 0
   private guide: [number, number] = [0, 0]
   private guideIn = 0
@@ -71,6 +75,7 @@ export class Game {
   private cine: { from: THREE.Vector3; look: THREE.Vector3 } | null = null
   private hinted = new Set<Hint>()
   private camAt = new THREE.Vector3()
+  private spare = new THREE.Vector3()
   private ended: (id: string) => void = () => {}
 
   constructor(readonly view: View, readonly input: Input, readonly audio: Audio, readonly hud: Hud, public save: Save, readonly settings: Settings) {
@@ -161,6 +166,8 @@ export class Game {
     this.waves.forEach((w) => w.mesh.removeFromParent())
     this.pickups.forEach((p) => p.mesh.removeFromParent())
     this.people.forEach((p) => p.rig.dispose())
+    this.allies.forEach((a) => a.dispose())
+    this.allies = []
     this.props.forEach((p) => p.removeFromParent())
     this.foes = []
     this.shots = []
@@ -294,8 +301,15 @@ export class Game {
     this.marker = null
   }
 
+  private settle(x: number, z: number, r: number): THREE.Vector3 {
+    this.world.resolve(this.spare.set(x, 0, z), r)
+    this.world.resolve(this.spare, r)
+    return this.spare
+  }
+
   spawn(list: [FoeKind, number, number][], awake = false): void {
-    for (const [kind, x, z] of list) {
+    for (const [kind, ax, az] of list) {
+      const { x, z } = this.settle(ax, az, 0.75)
       const f = new Soldier(this, kind).place(x, z, Math.atan2(this.player.pos.x - x, this.player.pos.z - z))
       f.awake = awake
       this.foes.push(f)
@@ -359,7 +373,19 @@ export class Game {
 
   release(rig: Rig): void {
     const p = this.people.find((o) => o.rig === rig)
-    if (p) this.world.rounds = this.world.rounds.filter((r) => r.x !== p.x || r.z !== p.z)
+    if (!p) return
+    this.world.rounds = this.world.rounds.filter((r) => r.x !== p.x || r.z !== p.z)
+    p.freed = 0
+  }
+
+  befriend(look: Look, x: number, z: number, power = 13): void {
+    this.world.resolve(this.spare.set(x, 0, z), 0.5)
+    this.allies.push(new Ally(this, look, this.spare.x, this.spare.z, power * (1 + this.save.level * 0.05), this.allies.length % 2 ? -1 : 1))
+    this.fx.emit(this.spare.x, 1, this.spare.z, 40, 0xffd9a0, { speed: 2.4, size: 0.05, life: 1, spread: 1.2, gravity: -0.6 })
+  }
+
+  partWays(): void {
+    this.allies.forEach((a) => a.dismiss())
   }
 
   person(look: Look, x: number, z: number, yaw: number): Rig {
@@ -572,7 +598,15 @@ export class Game {
     this.waiters = [{ cond: () => this.clock >= at, done: () => {
       this.input.enabled = false
       this.input.release()
-      this.hud.fallen(() => void this.retry())
+      const here = `${this.save.level}.${this.save.phase}`
+      this.falls = this.fellAt === here ? this.falls + 1 : 1
+      this.fellAt = here
+      const gentler = this.falls > 1 && this.settings.difficulty !== 'story' ? () => {
+        this.settings.difficulty = this.settings.difficulty === 'legend' ? 'knight' : 'story'
+        storeSettings(this.settings)
+        void this.retry()
+      } : null
+      this.hud.fallen(() => void this.retry(), gentler, this.settings.difficulty === 'legend' ? 'Knight' : 'Story')
     } }]
   }
 
@@ -621,12 +655,28 @@ export class Game {
       if (this.mode === 'title') this.camYaw += dt * 0.04
       this.foes.forEach((f) => f.rig.shade(dt))
     }
-    this.people.forEach((p) => {
+    this.people = this.people.filter((p) => {
+      if (p.freed !== undefined) {
+        p.freed += dt
+        const yaw = Math.atan2(this.player.pos.x - p.rig.root.position.x, this.player.pos.z - p.rig.root.position.z)
+        p.rig.root.rotation.y += angleDelta(p.rig.root.rotation.y, yaw) * Math.min(1, dt * 5)
+        p.rig.update(dt, 0, p.freed < 2.2 ? CHEER : null, 8)
+        const k = clamp((p.freed - 3.4) / 1.8, 0, 1)
+        if (k > 0) {
+          p.rig.setDissolve(k)
+          if (Math.random() < 0.8) this.fx.emit(p.rig.root.position.x, 0.3 + Math.random() * 1.6, p.rig.root.position.z, 1, 0xffdca0, { speed: 0.6, up: 1.5, size: 0.035, life: 1.1, gravity: -1, spread: 0.7 })
+        }
+        p.rig.shade(dt)
+        if (k < 1) return true
+        p.rig.dispose()
+        return false
+      }
       const d = Math.hypot(this.player.pos.x - p.x, this.player.pos.z - p.z)
       const want = d < 7 ? Math.atan2(this.player.pos.x - p.x, this.player.pos.z - p.z) : p.yaw
       p.rig.root.rotation.y += angleDelta(p.rig.root.rotation.y, want) * Math.min(1, dt * 3)
       p.rig.update(dt, 0, null)
       p.rig.shade(dt)
+      return true
     })
     this.player.visuals(dt)
     this.fx.update(t)
@@ -668,6 +718,11 @@ export class Game {
     this.foes = this.foes.filter((f) => {
       if (f.gone) f.dispose()
       return !f.gone
+    })
+    this.allies.forEach((a) => a.update(dt))
+    this.allies = this.allies.filter((a) => {
+      if (a.gone) a.dispose()
+      return !a.gone
     })
     this.moveShots(t)
     this.moveWaves(t)

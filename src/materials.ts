@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { PROPS, propMaps, SCANS, scan, type Maps, type Prop, type Scan } from './assets'
 
 export type Surface =
-  | Scan | Prop | 'plain' | 'pane' | 'marble' | 'ice' | 'facade' | 'banner' | 'mail' | 'skin' | 'glow'
+  | Scan | Prop | 'plain' | 'pane' | 'water' | 'marble' | 'ice' | 'facade' | 'banner' | 'mail' | 'skin' | 'glow'
 
 export const AIR = {
   time: { value: 0 },
@@ -254,6 +254,10 @@ export function bakeSteps(): (() => void)[] {
 const cache = new Map<Surface, THREE.Material>()
 
 const EXTRA: Partial<Record<Surface, string>> = {
+  water: `vec3 flow = vec3(0.0); for (int i = 0; i < 4; i++) { float k = float(i); vec2 dir = vec2(cos(k * 1.9 + 0.4), sin(k * 1.9 + 0.4)); float w = 3.1 + k * 2.7; float ph = dot(vPlace.xz, dir) * w + uTime * (0.9 + k * 0.45) + sin(dot(vPlace.xz, dir.yx) * 2.3 + k) * 0.7; flow.xz += dir * cos(ph) * (0.034 / (1.0 + k * 0.5)); }
+    normal = normalize(normal + (viewMatrix * vec4(flow, 0.0)).xyz); vec3 eyeward = normalize(vViewPosition); float graze = pow(1.0 - saturate(dot(normal, eyeward)), 3.0);
+    float depth = 0.55 + 0.45 * sin(vPlace.x * 1.3 + 0.4) * sin(vPlace.z * 0.9); vec2 net = vPlace.xz * 1.7 + flow.xz * 14.0; float light = pow(max(0.0, 1.0 - abs(sin(net.x + sin(net.y * 1.3 + uTime * 0.6)) + sin(net.y * 1.1 + uTime * 0.4)) * 0.75), 4.0);
+    diffuseColor.rgb = mix(vColor * (0.4 + depth * 0.4) + light * 0.22 * vColor, vec3(0.02, 0.05, 0.06), graze); roughnessFactor = 0.03; metalnessFactor = 0.0;`,
   banner: `
     #if NUM_DIR_LIGHTS > 0
     totalEmissiveRadiance += diffuseColor.rgb * directionalLights[0].color * 0.34 * saturate(-dot(normal, directionalLights[0].direction));
@@ -318,6 +322,10 @@ export function surface(name: Surface): THREE.Material {
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.91, 1.0), cap);
           roughnessFactor = mix(roughnessFactor, 0.8, cap);
           ${EXTRA[name] ?? ''}`)
+      if (name === 'water') {
+        s.uniforms.uTime = AIR.time
+        s.fragmentShader = s.fragmentShader.replace('uniform float uWet, uSnow;', 'uniform float uWet, uSnow, uTime;')
+      }
       if (name === 'banner') {
         s.uniforms.uTime = AIR.time
         s.uniforms.uForce = AIR.force
@@ -336,6 +344,7 @@ export function surface(name: Surface): THREE.Material {
 
 export function makeSurface(name: Surface): THREE.Material {
   if (name === 'glow') return new THREE.MeshBasicMaterial({ vertexColors: true, color: new THREE.Color(2.6, 2.6, 2.6), toneMapped: true })
+  if (name === 'water') return new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.03, envMapIntensity: 1.5 })
   if (name === 'pane') return new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.1 })
   const maps_ = maps.get(name === 'facade' ? 'panel' : name === 'banner' ? 'cloth' : name)
   const metal = name === 'steel' || name === 'mail' || name === 'brass'
